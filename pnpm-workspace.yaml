@@ -2,3 +2,5 @@
 # GHSA-g3hv-75wg-m249: glob 14 supports the patched minimatch 11.
 overrides:
   'textlint@15>glob': 14.0.6
+  # Manage minimatch updates through Renovate's Dependency Dashboard.
+  'glob@14>minimatch': 11.0.10
