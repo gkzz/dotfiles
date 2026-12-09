@@ -169,7 +169,7 @@ describe("Codex", () => {
         readFileSync(config, "utf8"),
         /sandbox_mode = "workspace-write"/,
       );
-      assert.match(readFileSync(config, "utf8"), /model = "gpt-6.1-sol"/);
+      assert.doesNotMatch(readFileSync(config, "utf8"), /^model\s*=/m);
       assert.match(
         readFileSync(config, "utf8"),
         /model_reasoning_effort = "low"/,
