@@ -1,6 +1,11 @@
 # Testing
 
-CI では Linux と macOS で自動テストを実行します。
+プルリクエストと `main` への push では、Linux で自動テストを実行します。
+macOS Arm64 ランナーの割り当てが不安定なため、macOS の CI は当面、手動実行に限ります。
+[GitHub Community の報告](https://github.com/orgs/community/discussions/211885)を参照してください。
+
+macOS で確認する場合は、GitHub の Actions タブで **Test** を選び、**Run workflow** で対象ブランチを指定します。
+`include_macos` を有効にすると、macOS で dotfiles の適用・解除と Bash のログイン起動を確認できます。
 
 ## Running Tests
 
