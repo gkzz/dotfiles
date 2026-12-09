@@ -76,12 +76,56 @@ describe("Codex", () => {
     });
   });
 
+  it("deploys and removes the shared instructions on a new machine", (t) => {
+    const { home, invoke } = fixture(t, "~/.codex/AGENTS.md/");
+    const instructions = path.join(home, ".codex/AGENTS.md");
+    assertExit(invoke("apply", "--dry-run"), 0, "instructions dry-run");
+    assert.equal(existsSync(instructions), false);
+    assertExit(invoke("apply", "--yes"), 0, "instructions apply");
+    assert.equal(lstatSync(instructions).isFile(), true);
+    const shared = readFileSync(
+      path.join(repositoryRoot, ".config/codex/AGENTS.md"),
+      "utf8",
+    );
+    assert.ok(readFileSync(instructions, "utf8").includes(shared));
+    assertExit(invoke("status", "--missing"), 0, "instructions status");
+    assertExit(invoke("unapply", "--yes"), 0, "instructions unapply");
+    assert.equal(readFileSync(instructions, "utf8"), "");
+  });
+
+  it("preserves local instructions through apply, updates and unapply", (t) => {
+    const { home, invoke, sources } = fixture(t, "~/.codex/AGENTS.md/");
+    const instructions = path.join(home, ".codex/AGENTS.md");
+    const local = "# Local instructions\n\nKeep these instructions.\n";
+    writeFileSync(instructions, local, { mode: 0o600 });
+    const source = path.join(sources, "AGENTS.md");
+    writeFileSync(source, "# Initial shared instructions\n");
+    assertExit(invoke("apply", "--dry-run"), 0, "instructions dry-run");
+    assert.equal(readFileSync(instructions, "utf8"), local);
+    assertExit(invoke("apply", "--yes"), 0, "instructions apply");
+    assert.ok(readFileSync(instructions, "utf8").startsWith(local));
+    assert.match(readFileSync(instructions, "utf8"), /Initial shared instructions/);
+    writeFileSync(source, "# Updated shared instructions\n");
+    assertExit(invoke("apply", "--yes"), 0, "instructions update");
+    const updated = readFileSync(instructions, "utf8");
+    assert.ok(updated.startsWith(local));
+    assert.doesNotMatch(updated, /Initial shared instructions/);
+    assert.match(updated, /Updated shared instructions/);
+    assert.equal(lstatSync(instructions).mode & 0o777, 0o600);
+    assertExit(invoke("apply", "--yes"), 0, "instructions reapply");
+    assert.equal(readFileSync(instructions, "utf8"), updated);
+    assertExit(invoke("unapply", "--yes"), 0, "instructions unapply");
+    assert.equal(readFileSync(instructions, "utf8"), local);
+  });
+
   describe("configuration merge", () => {
     it("mise preserves local settings, reapplies shared keys and leaves merged config on unapply", (t) => {
       const { config, invoke } = fixture(t);
       const local =
         '# local settings\nmodel = "local-model"\nmodel_reasoning_effort = "high"\n[mcp_servers.example]\ncommand = "example"\n[projects."/tmp/project"]\ntrust_level = "trusted"\n';
-      const original = `sandbox_mode = "read-only"\napproval_policy = "never"\napprovals_reviewer = "auto_review"\n${local}`;
+      const localAgents =
+        '[agents]\ndefault_subagent_model = "local-agent"\ndefault_subagent_reasoning_effort = "medium"\nmax_concurrent_threads_per_session = 2\n';
+      const original = `sandbox_mode = "read-only"\napproval_policy = "never"\napprovals_reviewer = "auto_review"\n${local}${localAgents}`;
       writeFileSync(config, original);
       assertExit(invoke("apply", "--dry-run"), 0, "dry-run");
       assert.equal(readFileSync(config, "utf8"), original);
@@ -89,7 +133,7 @@ describe("Codex", () => {
       const merged = readFileSync(config, "utf8");
       assert.match(merged, /sandbox_mode = "workspace-write"/);
       assert.match(merged, /approval_policy = "on-request"/);
-      for (const line of local.trim().split("\n"))
+      for (const line of (local + localAgents).trim().split("\n"))
         assert.ok(merged.includes(line), line);
       assert.match(merged, /model_reasoning_effort = "high"/);
       assert.match(merged, /approvals_reviewer = "user"/);
@@ -125,11 +169,16 @@ describe("Codex", () => {
         readFileSync(config, "utf8"),
         /sandbox_mode = "workspace-write"/,
       );
-      assert.match(readFileSync(config, "utf8"), /model = "gpt-6.1-sol"/);
+      assert.doesNotMatch(readFileSync(config, "utf8"), /^model\s*=/m);
       assert.match(
         readFileSync(config, "utf8"),
         /model_reasoning_effort = "low"/,
       );
+      const merged = readFileSync(config, "utf8");
+      assert.match(merged, /\[agents\]/);
+      assert.match(merged, /default_subagent_model = "gpt-6-luna"/);
+      assert.match(merged, /default_subagent_reasoning_effort = "high"/);
+      assert.match(merged, /max_concurrent_threads_per_session = 3/);
     });
   });
 

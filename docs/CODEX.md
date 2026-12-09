@@ -53,6 +53,7 @@ Codex は起動時に定義ファイルのシンボリックリンクを拒否�
 | --- | --- | --- |
 | `.config/codex/shared.toml` | `~/.codex/config.toml` | `merge = true` |
 | `.config/codex/defaults.toml` | 同上 | `merge = "missing"` |
+| `.config/codex/AGENTS.md` | `~/.codex/AGENTS.md` | `shared-delegation` ブロック |
 | `.config/codex/shared.rules` | `~/.codex/rules/shared.rules` | `mode = "copy"` |
 | `.agents/subagents/code-analysis.toml` | `~/.codex/agents/code-analysis.toml` | `mode = "copy"` |
 
@@ -67,16 +68,21 @@ approvals_reviewer = "user"
 承認は本人が行います。これは適用時の設定統一であり、管理者ポリシーによる強制ではありません。
 CLI 引数や、優先順位の高い設定による変更は禁止しません。
 
-`defaults.toml` は `model = "gpt-6.1-sol"` と `model_reasoning_effort = "low"` を補完します。
+`defaults.toml` は親の推論レベルを `low` で補完します。親のモデルは、`model` が未設定なら Codex が推奨モデルを選びます。
+以前の適用で親のモデルが設定されている端末で自動選択を使うには、`~/.codex/config.toml` のトップレベルの `model` を削除して Codex を再起動します。
+`[agents]` ではサブエージェントのモデルを `gpt-6-luna`、推論レベルを `high`、同時に開けるサブエージェント数を3で補完します。
 既存の値は上書きしないため、`/model` や端末の設定ファイルで変更した値は保持されます。
 初回限定ではなく、キーを削除すると次回の適用で初期値に戻ります。
 ソース側からキーを削除しても、マージ済みのキーは適用先に残ります。
 MCP、プロジェクト信頼設定、その他の管理対象外のキーは保持します。認証ファイルは管理しません。
 
-Codex 0.171.0 の[モデル一覧](https://github.com/openai/codex/blob/rust-v0.171.0/codex-rs/models-manager/models.json)で、
-このモデルと `low` の対応を確認しています。認証先やアカウントでの利用可否は別途確認してください。
-サブエージェント定義にはモデルや effort を指定せず、親からの継承を基本とします。
-`low` で調査に不足があれば、親側の effort を変更して再調査します。品質の評価や追加の機能制限は今回加えていません。
+`code-analysis` は `[agents]` の既定値を使います。モデルの利用可否は認証先とアカウントに依存します。
+設定済みの端末でサブエージェントのモデルを切り替えるときは、`~/.codex/config.toml` の `agents.default_subagent_model` を編集します。
+
+`~/.codex/AGENTS.md` は、プロジェクトを問わず適用する委譲方針です。
+mise は共通の委譲方針をマーカー付きのブロックとして追加・更新します。
+端末固有の指示はマーカーの外に記述してください。
+`~/.codex/AGENTS.override.md` がある場合は、Codex がそちらを優先します。
 
 端末固有設定は[設定例](../.config/codex/local.config.toml.example)を参考に、`~/.codex/config.toml` を編集します。
 example 自体は読み込まれません。`file_opener` は端末側で設定し、VS Code なら `"vscode"` を指定します。
@@ -150,12 +156,13 @@ make verify
 ```
 
 `make install` は dry-run、`make install-apply` はパッケージやツールも含む実適用です。
-Codex の設定・ルール・エージェントだけを確認する場合は、mise の標準の対象指定を使います。
+Codex の設定・指示・ルール・エージェントだけを確認する場合は、mise の標準の対象指定を使います。
 次の `--dry-run` を `--yes` に替えると適用します。
 関連スキルもまとめて更新する場合は、上記の `make install-apply` を使います。
 
 ```bash
 mise dot apply \
+  '~/.codex/AGENTS.md/shared-delegation' \
   '~/.codex/config.toml/shared' \
   '~/.codex/config.toml/defaults' \
   '~/.codex/rules/shared.rules' \
@@ -164,7 +171,7 @@ mise dot apply \
 make verify-dotfiles
 ```
 
-`git pull` だけでは copy と merge の配置先は更新されません。
+`git pull` 後は copy、merge、管理ブロックの変更を再適用します。
 スキルは symlink なのでリポジトリ更新が反映されますが、サブエージェントは再適用が必要です。
 適用後は Codex を再起動し、`/status` でモデルと権限設定を確認します。
 
@@ -172,7 +179,9 @@ copy 対象と新規 config の権限は `0600` です。merge は既存ファ�
 既存の config を保護する場合は、通常ファイルであることを確認してから `chmod 600 ~/.codex/config.toml` を実行します。
 バックアップ、差分、ログには秘密情報や端末固有のパスが含まれ得るため、公開・コミットしないでください。
 
-`make uninstall-apply` は copy と symlink の管理対象を削除しますが、マージ済みの config は残します。
+`make uninstall-apply` は copy と symlink の管理対象を削除します。
+`AGENTS.md` からは管理ブロックだけを取り除きます。共通の指示だけを含んでいた場合は空ファイルが残ります。
+マージ済みの config は残ります。
 端末固有の local.rules と default.rules も残ります。
 マージと権限指定の詳細は [mise の公式仕様](https://mise.jdx.dev/dotfiles/edits.html)を参照してください。
 
