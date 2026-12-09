@@ -55,7 +55,7 @@ flowchart LR
 | 環境 | OS ごとの読み込み順 | 設定する内容 |
 | --- | --- | --- |
 | Linux（WSL を含む） | `bash/linux.bash` | dircolors、lesspipe、Homebrew、mise、direnv |
-| WSL のみ | Linux 共通処理の後に `bash/wsl.bash` | SSH agent の起動・再利用、WSL 用の鍵の自動追加 |
+| WSL のみ | Linux 共通処理の後に `bash/wsl.bash` | SSH エージェントの起動・再利用 |
 | macOS | `bash/mac.bash` | Homebrew、mise、direnv |
 
 Homebrew、mise、direnv はこの順でシェルから利用できるようにします。未導入のツールは読み飛ばします。

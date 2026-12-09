@@ -26,7 +26,3 @@ ensure_ssh_agent() {
 }
 
 ensure_ssh_agent
-
-if command -v ssh-add >/dev/null 2>&1 && [ -r "$HOME/.ssh/id_ed25519_wsl2" ]; then
-    ssh-add -l >/dev/null 2>&1 || ssh-add "$HOME/.ssh/id_ed25519_wsl2" >/dev/null 2>&1
-fi
