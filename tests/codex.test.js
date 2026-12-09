@@ -76,12 +76,30 @@ describe("Codex", () => {
     });
   });
 
+  it("deploys and removes global Codex instructions as a private regular file", (t) => {
+    const { home, invoke } = fixture(t, "~/.codex/AGENTS.md");
+    const instructions = path.join(home, ".codex/AGENTS.md");
+    assertExit(invoke("apply", "--dry-run"), 0, "instructions dry-run");
+    assert.equal(existsSync(instructions), false);
+    assertExit(invoke("apply", "--yes"), 0, "instructions apply");
+    assert.equal(lstatSync(instructions).isFile(), true);
+    assert.equal(lstatSync(instructions).mode & 0o777, 0o600);
+    assert.equal(
+      readFileSync(instructions, "utf8"),
+      readFileSync(path.join(repositoryRoot, ".config/codex/AGENTS.md"), "utf8"),
+    );
+    assertExit(invoke("unapply", "--yes"), 0, "instructions unapply");
+    assert.equal(existsSync(instructions), false);
+  });
+
   describe("configuration merge", () => {
     it("mise preserves local settings, reapplies shared keys and leaves merged config on unapply", (t) => {
       const { config, invoke } = fixture(t);
       const local =
         '# local settings\nmodel = "local-model"\nmodel_reasoning_effort = "high"\n[mcp_servers.example]\ncommand = "example"\n[projects."/tmp/project"]\ntrust_level = "trusted"\n';
-      const original = `sandbox_mode = "read-only"\napproval_policy = "never"\napprovals_reviewer = "auto_review"\n${local}`;
+      const localAgents =
+        '[agents]\ndefault_subagent_model = "local-agent"\nmax_concurrent_threads_per_session = 2\n';
+      const original = `sandbox_mode = "read-only"\napproval_policy = "never"\napprovals_reviewer = "auto_review"\n${local}${localAgents}`;
       writeFileSync(config, original);
       assertExit(invoke("apply", "--dry-run"), 0, "dry-run");
       assert.equal(readFileSync(config, "utf8"), original);
@@ -89,8 +107,9 @@ describe("Codex", () => {
       const merged = readFileSync(config, "utf8");
       assert.match(merged, /sandbox_mode = "workspace-write"/);
       assert.match(merged, /approval_policy = "on-request"/);
-      for (const line of local.trim().split("\n"))
+      for (const line of (local + localAgents).trim().split("\n"))
         assert.ok(merged.includes(line), line);
+      assert.match(merged, /default_subagent_reasoning_effort = "high"/);
       assert.match(merged, /model_reasoning_effort = "high"/);
       assert.match(merged, /approvals_reviewer = "user"/);
       assert.equal(lstatSync(config).isSymbolicLink(), false);
@@ -130,6 +149,11 @@ describe("Codex", () => {
         readFileSync(config, "utf8"),
         /model_reasoning_effort = "low"/,
       );
+      const merged = readFileSync(config, "utf8");
+      assert.match(merged, /\[agents\]/);
+      assert.match(merged, /default_subagent_model = "gpt-6-luna"/);
+      assert.match(merged, /default_subagent_reasoning_effort = "high"/);
+      assert.match(merged, /max_concurrent_threads_per_session = 3/);
     });
   });
 

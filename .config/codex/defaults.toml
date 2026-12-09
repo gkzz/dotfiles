@@ -2,3 +2,8 @@
 # Removed keys will be restored on the next apply.
 model = "gpt-6.1-sol"
 model_reasoning_effort = "low"
+
+[agents]
+default_subagent_model = "gpt-6-luna"
+default_subagent_reasoning_effort = "high"
+max_concurrent_threads_per_session = 3
