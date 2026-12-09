@@ -72,7 +72,6 @@ function startShell({
       script(`${bin}/ssh-agent`, 'echo ssh-agent >> "$CALLS"');
       script(`${bin}/ssh-add`, 'echo ssh-add >> "$CALLS"; exit 0');
       mkdirSync(`${home}/.ssh`);
-      writeFileSync(`${home}/.ssh/id_ed25519_wsl2`, "fixture");
     }
     writeFileSync(`${home}/.bashrc.local`, 'echo local >> "$CALLS"\n');
     const result = spawnSync(
