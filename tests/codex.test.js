@@ -98,7 +98,7 @@ describe("Codex", () => {
       const local =
         '# local settings\nmodel = "local-model"\nmodel_reasoning_effort = "high"\n[mcp_servers.example]\ncommand = "example"\n[projects."/tmp/project"]\ntrust_level = "trusted"\n';
       const localAgents =
-        '[agents]\ndefault_subagent_model = "local-agent"\nmax_concurrent_threads_per_session = 2\n';
+        '[agents]\ndefault_subagent_model = "local-agent"\ndefault_subagent_reasoning_effort = "medium"\nmax_concurrent_threads_per_session = 2\n';
       const original = `sandbox_mode = "read-only"\napproval_policy = "never"\napprovals_reviewer = "auto_review"\n${local}${localAgents}`;
       writeFileSync(config, original);
       assertExit(invoke("apply", "--dry-run"), 0, "dry-run");
@@ -109,7 +109,6 @@ describe("Codex", () => {
       assert.match(merged, /approval_policy = "on-request"/);
       for (const line of (local + localAgents).trim().split("\n"))
         assert.ok(merged.includes(line), line);
-      assert.match(merged, /default_subagent_reasoning_effort = "high"/);
       assert.match(merged, /model_reasoning_effort = "high"/);
       assert.match(merged, /approvals_reviewer = "user"/);
       assert.equal(lstatSync(config).isSymbolicLink(), false);
