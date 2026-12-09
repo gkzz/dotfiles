@@ -53,7 +53,7 @@ Codex は起動時に定義ファイルのシンボリックリンクを拒否�
 | --- | --- | --- |
 | `.config/codex/shared.toml` | `~/.codex/config.toml` | `merge = true` |
 | `.config/codex/defaults.toml` | 同上 | `merge = "missing"` |
-| `.config/codex/AGENTS.md` | `~/.codex/AGENTS.md` | `mode = "copy"` |
+| `.config/codex/AGENTS.md` | `~/.codex/AGENTS.md` | `shared-delegation` ブロック |
 | `.config/codex/shared.rules` | `~/.codex/rules/shared.rules` | `mode = "copy"` |
 | `.agents/subagents/code-analysis.toml` | `~/.codex/agents/code-analysis.toml` | `mode = "copy"` |
 
@@ -79,7 +79,8 @@ MCP、プロジェクト信頼設定、その他の管理対象外のキーは�
 設定済みの端末でサブエージェントのモデルを切り替えるときは、`~/.codex/config.toml` の `agents.default_subagent_model` を編集します。
 
 `~/.codex/AGENTS.md` は、プロジェクトを問わず適用する委譲方針です。
-適用前に既存ファイルの内容を確認し、残したい端末固有の指示を退避してください。
+mise は共通の委譲方針をマーカー付きのブロックとして追加・更新します。
+端末固有の指示はマーカーの外に記述してください。
 `~/.codex/AGENTS.override.md` がある場合は、Codex がそちらを優先します。
 
 端末固有設定は[設定例](../.config/codex/local.config.toml.example)を参考に、`~/.codex/config.toml` を編集します。
@@ -160,7 +161,7 @@ Codex の設定・指示・ルール・エージェントだけを確認する�
 
 ```bash
 mise dot apply \
-  '~/.codex/AGENTS.md' \
+  '~/.codex/AGENTS.md/shared-delegation' \
   '~/.codex/config.toml/shared' \
   '~/.codex/config.toml/defaults' \
   '~/.codex/rules/shared.rules' \
@@ -169,7 +170,7 @@ mise dot apply \
 make verify-dotfiles
 ```
 
-`git pull` だけでは copy と merge の配置先は更新されません。
+`git pull` 後は copy、merge、管理ブロックの変更を再適用します。
 スキルは symlink なのでリポジトリ更新が反映されますが、サブエージェントは再適用が必要です。
 適用後は Codex を再起動し、`/status` でモデルと権限設定を確認します。
 
@@ -177,7 +178,9 @@ copy 対象と新規 config の権限は `0600` です。merge は既存ファ�
 既存の config を保護する場合は、通常ファイルであることを確認してから `chmod 600 ~/.codex/config.toml` を実行します。
 バックアップ、差分、ログには秘密情報や端末固有のパスが含まれ得るため、公開・コミットしないでください。
 
-`make uninstall-apply` は copy と symlink の管理対象を削除しますが、マージ済みの config は残します。
+`make uninstall-apply` は copy と symlink の管理対象を削除します。
+`AGENTS.md` からは管理ブロックだけを取り除きます。共通の指示だけを含んでいた場合は空ファイルが残ります。
+マージ済みの config は残ります。
 端末固有の local.rules と default.rules も残ります。
 マージと権限指定の詳細は [mise の公式仕様](https://mise.jdx.dev/dotfiles/edits.html)を参照してください。
 

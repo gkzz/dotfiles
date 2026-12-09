@@ -32,7 +32,7 @@ flowchart LR
 | --- | --- |
 | `~/.bashrc`、`~/.bash_profile`、`~/.gitconfig` | 共通設定へのリンク |
 | `~/.codex/config.toml` | 共通の権限設定と、未設定のモデル初期値をマージ |
-| `~/.codex/AGENTS.md` | サブエージェントへの共通の委譲方針をコピー |
+| `~/.codex/AGENTS.md` | サブエージェントへの共通の委譲方針を管理ブロックとして追加 |
 | `~/.codex/rules/shared.rules` | 共通のコマンド承認ルールをコピー |
 | `~/.codex/agents/code-analysis.toml` | 調査専用サブエージェント定義をコピー |
 | `~/.dotfiles` | checkout へのリンク。Git フックは `~/.dotfiles/git/hooks` を参照 |

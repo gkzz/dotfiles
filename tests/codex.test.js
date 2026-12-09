@@ -76,20 +76,46 @@ describe("Codex", () => {
     });
   });
 
-  it("deploys and removes global Codex instructions as a private regular file", (t) => {
-    const { home, invoke } = fixture(t, "~/.codex/AGENTS.md");
+  it("deploys and removes the shared instructions on a new machine", (t) => {
+    const { home, invoke } = fixture(t, "~/.codex/AGENTS.md/");
     const instructions = path.join(home, ".codex/AGENTS.md");
     assertExit(invoke("apply", "--dry-run"), 0, "instructions dry-run");
     assert.equal(existsSync(instructions), false);
     assertExit(invoke("apply", "--yes"), 0, "instructions apply");
     assert.equal(lstatSync(instructions).isFile(), true);
-    assert.equal(lstatSync(instructions).mode & 0o777, 0o600);
-    assert.equal(
-      readFileSync(instructions, "utf8"),
-      readFileSync(path.join(repositoryRoot, ".config/codex/AGENTS.md"), "utf8"),
+    const shared = readFileSync(
+      path.join(repositoryRoot, ".config/codex/AGENTS.md"),
+      "utf8",
     );
+    assert.ok(readFileSync(instructions, "utf8").includes(shared));
+    assertExit(invoke("status", "--missing"), 0, "instructions status");
     assertExit(invoke("unapply", "--yes"), 0, "instructions unapply");
-    assert.equal(existsSync(instructions), false);
+    assert.equal(readFileSync(instructions, "utf8"), "");
+  });
+
+  it("preserves local instructions through apply, updates and unapply", (t) => {
+    const { home, invoke, sources } = fixture(t, "~/.codex/AGENTS.md/");
+    const instructions = path.join(home, ".codex/AGENTS.md");
+    const local = "# Local instructions\n\nKeep these instructions.\n";
+    writeFileSync(instructions, local, { mode: 0o600 });
+    const source = path.join(sources, "AGENTS.md");
+    writeFileSync(source, "# Initial shared instructions\n");
+    assertExit(invoke("apply", "--dry-run"), 0, "instructions dry-run");
+    assert.equal(readFileSync(instructions, "utf8"), local);
+    assertExit(invoke("apply", "--yes"), 0, "instructions apply");
+    assert.ok(readFileSync(instructions, "utf8").startsWith(local));
+    assert.match(readFileSync(instructions, "utf8"), /Initial shared instructions/);
+    writeFileSync(source, "# Updated shared instructions\n");
+    assertExit(invoke("apply", "--yes"), 0, "instructions update");
+    const updated = readFileSync(instructions, "utf8");
+    assert.ok(updated.startsWith(local));
+    assert.doesNotMatch(updated, /Initial shared instructions/);
+    assert.match(updated, /Updated shared instructions/);
+    assert.equal(lstatSync(instructions).mode & 0o777, 0o600);
+    assertExit(invoke("apply", "--yes"), 0, "instructions reapply");
+    assert.equal(readFileSync(instructions, "utf8"), updated);
+    assertExit(invoke("unapply", "--yes"), 0, "instructions unapply");
+    assert.equal(readFileSync(instructions, "utf8"), local);
   });
 
   describe("configuration merge", () => {

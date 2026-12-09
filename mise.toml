@@ -34,7 +34,7 @@ direnv = "2.38.2"
 "brew:git" = "latest"
 
 [dotfiles]
-"~/.codex/AGENTS.md" = { source = ".config/codex/AGENTS.md", mode = "copy", permissions = "0600" }
+"~/.codex/AGENTS.md/shared-delegation" = { source = ".config/codex/AGENTS.md", template = "tera" }
 # Codex opens agent definitions with O_NOFOLLOW, so deploy a regular file.
 # A symlink caused "agent type is currently not available": https://github.com/openai/codex/issues/40131
 "~/.codex/agents/code-analysis.toml" = { source = ".agents/subagents/code-analysis.toml", mode = "copy", permissions = "0600" }
