@@ -147,7 +147,7 @@ printf '%s\\n' "$*" >"$DOCKER_ARGUMENTS"
       assert.equal(readFileSync(marker, "utf8"), "local");
       assert.match(
         readFileSync(dockerArguments, "utf8"),
-        /--network none .*target=\/scan,readonly --workdir \/scan\/repository secretlint\/secretlint:v14\.1\.0@sha256:0b7453b5a0f83cb45a711e18c7c5b21fae638a80a32a07c81398f177d9d9e7c9 secretlint --no-glob --no-gitignore --secretlintignore \/scan\/\.secretlintignore\.effective \.\/space name\.txt/,
+        /--network none .*target=\/scan,readonly --workdir \/scan\/repository secretlint\/secretlint:v14\.1\.0@sha256:0b7453b5a0f83cb45a711e18c7c5b21fae638a80a32a07c81398f177d9d9e7c9 secretlint --no-glob --no-gitignore \.\/space name\.txt/,
       );
       assert.doesNotMatch(result.stderr, /ignored null byte/);
     });
@@ -387,38 +387,21 @@ exec /usr/bin/git "$@"
   });
 
   describe("ignore rules", () => {
-    it("merges the global ignore with the staged repository ignore", () => {
+    it("scans staged content despite HOME, root, and nested ignore files", () => {
       const root = repository();
       const fakeBin = path.join(root, "fake-bin");
-      const capturedIgnore = path.join(root, "captured-ignore");
+      const marker = path.join(root, "scan-marker");
       const env = hookEnvironment(root, {
-        CAPTURED_IGNORE: capturedIgnore,
         PATH: `${fakeBin}:${process.env.PATH}`,
+        SCAN_MARKER: marker,
       });
       mkdirSync(fakeBin);
-      writeFileSync(path.join(env.HOME, ".secretlintignore"), "global/**\n");
-      writeFileSync(path.join(root, ".secretlintignore"), "staged/**\n");
       mkdirSync(path.join(root, "nested"));
+      writeFileSync(path.join(env.HOME, ".secretlintignore"), "nested/**\n");
+      writeFileSync(path.join(root, ".secretlintignore"), "nested/**\n");
       writeFileSync(path.join(root, "nested/.secretlintignore"), "content.txt\n");
-      writeFileSync(path.join(root, "nested/content.txt"), "content\n");
+      writeFileSync(path.join(root, "nested/content.txt"), "staged content\n");
       git(root, "add", ".secretlintignore", "nested");
-      writeFileSync(path.join(root, ".secretlintignore"), "unstaged/**\n");
-
-      for (const command of ["cat", "mkdir"]) {
-        const resolved = run("bash", [
-          "-c",
-          `command -v ${command}`,
-        ]).stdout.trim();
-        executable(
-          path.join(fakeBin, command),
-          `#!/usr/bin/env bash
-for argument in "$@"; do
-  [ "$argument" != -- ] || exit 64
-done
-exec "${resolved}" "$@"
-`,
-        );
-      }
 
       executable(
         path.join(fakeBin, "docker"),
@@ -426,105 +409,22 @@ exec "${resolved}" "$@"
 set -euo pipefail
 for argument in "$@"; do
   case "$argument" in
+    --secretlintignore|--secretlintignore=*|*/.secretlintignore) exit 1 ;;
     type=bind,source=*,target=/scan,readonly)
       source=\${argument#type=bind,source=}
       source=\${source%,target=/scan,readonly}
       [ ! -e "$source/repository/.secretlintignore" ]
       [ ! -e "$source/repository/nested/.secretlintignore" ]
-      cp "$source/.secretlintignore.effective" "$CAPTURED_IGNORE"
+      [ "$(cat "$source/repository/nested/content.txt")" = "staged content" ]
       ;;
   esac
 done
+[ "\${@: -1}" = "./nested/content.txt" ]
+printf scanned >"$SCAN_MARKER"
 `,
       );
 
       const result = run(hook, [], { cwd: root, env });
-
-      assert.equal(result.status, 0, result.stderr);
-      assert.equal(
-        readFileSync(capturedIgnore, "utf8"),
-        "global/**\n\nstaged/**\n\n",
-      );
-    });
-
-    it("does not apply an unstaged repository ignore after staged deletion", () => {
-      const root = repository();
-      const fakeBin = path.join(root, "fake-bin");
-      const capturedIgnore = path.join(root, "captured-ignore");
-      const env = hookEnvironment(root, {
-        CAPTURED_IGNORE: capturedIgnore,
-        PATH: `${fakeBin}:${process.env.PATH}`,
-      });
-      mkdirSync(fakeBin);
-      writeFileSync(path.join(env.HOME, ".secretlintignore"), "global/**\n");
-      writeFileSync(path.join(root, ".secretlintignore"), "tracked/**\n");
-      writeFileSync(path.join(root, "content.txt"), "baseline\n");
-      git(root, "add", ".secretlintignore", "content.txt");
-      git(root, "commit", "--quiet", "--no-verify", "-m", "fixture");
-      git(root, "rm", "--quiet", ".secretlintignore");
-      writeFileSync(path.join(root, ".secretlintignore"), "untracked/**\n");
-      writeFileSync(path.join(root, "content.txt"), "changed\n");
-      git(root, "add", "content.txt");
-
-      executable(
-        path.join(fakeBin, "docker"),
-        `#!/usr/bin/env bash
-set -euo pipefail
-for argument in "$@"; do
-  case "$argument" in
-    type=bind,source=*,target=/scan,readonly)
-      source=\${argument#type=bind,source=}
-      source=\${source%,target=/scan,readonly}
-      cp "$source/.secretlintignore.effective" "$CAPTURED_IGNORE"
-      ;;
-  esac
-done
-`,
-      );
-
-      const result = run(hook, [], { cwd: root, env });
-
-      assert.equal(result.status, 0, result.stderr);
-      assert.equal(readFileSync(capturedIgnore, "utf8"), "global/**\n\n");
-    });
-
-    it("keeps a staged .secretlintignore.effective in the scan", () => {
-      const root = repository();
-      const fakeBin = path.join(root, "fake-bin");
-      const marker = path.join(root, "staged-effective-ignore");
-      mkdirSync(fakeBin);
-      writeFileSync(
-        path.join(root, ".secretlintignore.effective"),
-        "staged content\n",
-      );
-      git(root, "add", ".secretlintignore.effective");
-
-      executable(
-        path.join(fakeBin, "docker"),
-        `#!/usr/bin/env bash
-set -euo pipefail
-for argument in "$@"; do
-  case "$argument" in
-    type=bind,source=*,target=/scan,readonly)
-      source=\${argument#type=bind,source=}
-      source=\${source%,target=/scan,readonly}
-      [ "$(cat "$source/repository/.secretlintignore.effective")" = "staged content" ]
-      [ -f "$source/.secretlintignore.effective" ]
-      printf scanned >"$SCAN_MARKER"
-      ;;
-  esac
-done
-`,
-      );
-
-      const result = run(hook, [], {
-        cwd: root,
-        env: hookEnvironment(root, {
-          PATH: `${fakeBin}:${process.env.PATH}`,
-          SCAN_MARKER: marker,
-        }),
-      });
-
       assert.equal(result.status, 0, result.stderr);
       assert.equal(readFileSync(marker, "utf8"), "scanned");
     });

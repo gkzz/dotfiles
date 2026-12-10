@@ -35,8 +35,7 @@ extract_index() {
     if [[ "$metadata" == 160000\ * ]]; then
       continue
     fi
-    # Secretlint v14 automatically loads these files as a separate ignore source.
-    # Keep only the merged HOME and root index rules in effect.
+    # Preserve v13 scan coverage by preventing v14 from loading ignore files.
     if [[ "${file##*/}" == .secretlintignore ]]; then
       continue
     fi
@@ -46,24 +45,6 @@ extract_index() {
     fi
     git show ":0:$file" >"$destination/$file" || return 1
   done < <(git ls-files --cached --stage -z)
-}
-
-create_secretlintignore() {
-  local destination global_secretlintignore
-  destination=$1
-  global_secretlintignore="${HOME:-}/.secretlintignore"
-
-  : >"$destination" || return 1
-
-  if [ -n "${HOME:-}" ] && [ -f "$global_secretlintignore" ]; then
-    cat "$global_secretlintignore" >>"$destination" || return 1
-    printf '\n' >>"$destination" || return 1
-  fi
-
-  if git cat-file -e ':.secretlintignore' 2>/dev/null; then
-    git show ':.secretlintignore' >>"$destination" || return 1
-    printf '\n' >>"$destination" || return 1
-  fi
 }
 
 main() {
@@ -123,11 +104,6 @@ main() {
     return 1
   fi
 
-  if ! create_secretlintignore "$temporary_directory/.secretlintignore.effective"; then
-    printf '%s\n' 'pre-commit: failed to prepare secretlint ignore rules' >&2
-    return 1
-  fi
-
   printf '%s\n' "pre-commit: checking staged files with $SECRETLINT_IMAGE"
   docker run \
     --rm \
@@ -138,7 +114,6 @@ main() {
     secretlint \
     --no-glob \
     --no-gitignore \
-    --secretlintignore /scan/.secretlintignore.effective \
     "${staged_files[@]}"
   status=$?
   return "$status"
