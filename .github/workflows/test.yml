@@ -45,6 +45,9 @@ jobs:
       - name: Run bootstrap dry-run, Makefile, Git hook and textlint tests
         run: make test
 
+      - name: Run Git hook integration tests with Docker
+        run: mise exec -- node --test tests/git-hooks-docker.test.js
+
       - name: Run package bootstrap dry-run
         run: make test-bootstrap-packages-dry-run
 
