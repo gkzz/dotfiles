@@ -147,7 +147,7 @@ printf '%s\\n' "$*" >"$DOCKER_ARGUMENTS"
       assert.equal(readFileSync(marker, "utf8"), "local");
       assert.match(
         readFileSync(dockerArguments, "utf8"),
-        /--network none .*target=\/scan,readonly --workdir \/scan\/repository secretlint\/secretlint:v13\.0\.4@sha256:3b3f8d2ea61ab21ce1f8185d69e7cad12e040fa5370d8f5462dd366fd24ef765 secretlint --no-gitignore --secretlintignore \/scan\/\.secretlintignore\.effective --secretlintrc \/scan\/\.secretlintrc\.default\.json \.\/space name\.txt/,
+        /--network none .*target=\/scan,readonly --workdir \/scan\/repository secretlint\/secretlint:v14\.1\.0@sha256:0b7453b5a0f83cb45a711e18c7c5b21fae638a80a32a07c81398f177d9d9e7c9 secretlint --no-glob --no-gitignore --secretlintignore \/scan\/\.secretlintignore\.effective \.\/space name\.txt/,
       );
       assert.doesNotMatch(result.stderr, /ignored null byte/);
     });
@@ -399,8 +399,9 @@ exec /usr/bin/git "$@"
       writeFileSync(path.join(env.HOME, ".secretlintignore"), "global/**\n");
       writeFileSync(path.join(root, ".secretlintignore"), "staged/**\n");
       mkdirSync(path.join(root, "nested"));
+      writeFileSync(path.join(root, "nested/.secretlintignore"), "content.txt\n");
       writeFileSync(path.join(root, "nested/content.txt"), "content\n");
-      git(root, "add", ".secretlintignore", "nested/content.txt");
+      git(root, "add", ".secretlintignore", "nested");
       writeFileSync(path.join(root, ".secretlintignore"), "unstaged/**\n");
 
       for (const command of ["cat", "mkdir"]) {
@@ -428,6 +429,8 @@ for argument in "$@"; do
     type=bind,source=*,target=/scan,readonly)
       source=\${argument#type=bind,source=}
       source=\${source%,target=/scan,readonly}
+      [ ! -e "$source/repository/.secretlintignore" ]
+      [ ! -e "$source/repository/nested/.secretlintignore" ]
       cp "$source/.secretlintignore.effective" "$CAPTURED_IGNORE"
       ;;
   esac
@@ -555,7 +558,6 @@ for argument in "$@"; do
       source=\${source%,target=/scan,readonly}
       [ "$(cat "$source/repository/.secretlintrc.json")" = '{"rules":[{"id":"@secretlint/secretlint-rule-preset-recommend"}]}' ]
       [ "$(cat "$source/repository/content.txt")" = "staged" ]
-      [ ! -e "$source/.secretlintrc.default.json" ]
       printf found >"$CONFIG_MARKER"
       ;;
   esac
@@ -573,102 +575,6 @@ done
 
       assert.equal(result.status, 0, result.stderr);
       assert.equal(readFileSync(marker, "utf8"), "found");
-    });
-
-    it("supplies the recommended configuration when the repository has none", () => {
-      const root = repository();
-      const fakeBin = path.join(root, "fake-bin");
-      const capturedConfig = path.join(root, "captured-config");
-      mkdirSync(fakeBin);
-      writeFileSync(path.join(root, "content.txt"), "staged\n");
-      git(root, "add", "content.txt");
-
-      executable(
-        path.join(fakeBin, "docker"),
-        `#!/usr/bin/env bash
-set -euo pipefail
-mount=
-config=
-while [ "$#" -gt 0 ]; do
-  case "$1" in
-    type=bind,source=*,target=/scan,readonly) mount=$1 ;;
-    --secretlintrc) shift; config=$1 ;;
-  esac
-  shift
-done
-[ "$config" = /scan/.secretlintrc.default.json ]
-source=\${mount#type=bind,source=}
-source=\${source%,target=/scan,readonly}
-cp "$source/.secretlintrc.default.json" "$CAPTURED_CONFIG"
-`,
-      );
-
-      const result = run(hook, [], {
-        cwd: root,
-        env: hookEnvironment(root, {
-          CAPTURED_CONFIG: capturedConfig,
-          PATH: `${fakeBin}:${process.env.PATH}`,
-        }),
-      });
-
-      assert.equal(result.status, 0, result.stderr);
-      assert.deepEqual(JSON.parse(readFileSync(capturedConfig, "utf8")), {
-        rules: [{ id: "@secretlint/secretlint-rule-preset-recommend" }],
-      });
-    });
-
-    it("distinguishes top-level package config from a nested secretlint key", () => {
-      const root = repository();
-      const fakeBin = path.join(root, "fake-bin");
-      const marker = path.join(root, "default-config-used");
-      mkdirSync(fakeBin);
-      writeFileSync(
-        path.join(root, "package.json"),
-        '{"devDependencies":{"secretlint":"13.0.4"}}\n',
-      );
-      git(root, "add", "package.json");
-
-      executable(
-        path.join(fakeBin, "docker"),
-        `#!/usr/bin/env bash
-set -euo pipefail
-case " $* " in
-  *" --secretlintrc /scan/.secretlintrc.default.json "*) config=default ;;
-  *) config=package ;;
-esac
-[ "$config" = "$EXPECTED_CONFIG" ]
-printf '%s' "$config" >"$CONFIG_MARKER"
-`,
-      );
-
-      const result = run(hook, [], {
-        cwd: root,
-        env: hookEnvironment(root, {
-          CONFIG_MARKER: marker,
-          EXPECTED_CONFIG: "default",
-          PATH: `${fakeBin}:${process.env.PATH}`,
-        }),
-      });
-
-      assert.equal(result.status, 0, result.stderr);
-      assert.equal(readFileSync(marker, "utf8"), "default");
-
-      writeFileSync(
-        path.join(root, "package.json"),
-        '{"secretlint":{"rules":[]},"devDependencies":{"secretlint":"13.0.4"}}\n',
-      );
-      git(root, "add", "package.json");
-      const topLevelResult = run(hook, [], {
-        cwd: root,
-        env: hookEnvironment(root, {
-          CONFIG_MARKER: marker,
-          EXPECTED_CONFIG: "package",
-          PATH: `${fakeBin}:${process.env.PATH}`,
-        }),
-      });
-
-      assert.equal(topLevelResult.status, 0, topLevelResult.stderr);
-      assert.equal(readFileSync(marker, "utf8"), "package");
     });
   });
 });
