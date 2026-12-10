@@ -23,7 +23,7 @@ mise が見つからない場合、`make setup` は `setup/mise-install.sh` を�
 
 ## Pre-commit Hook Failures
 
-Git の `pre-commit` hook は、ステージ済みの内容を Docker 版 secretlint で検査します。イメージのバージョンと digest は hook 内で固定しています。検査には `$HOME/.secretlintignore` とステージ済みの `.secretlintignore` を適用します。Docker を利用できない場合や secret が検出された場合、commit は中止されます。
+Git の `pre-commit` hook は、ステージ済みの内容を Docker 版 secretlint で検査します。イメージのバージョンと digest は hook 内で固定しています。`$HOME/.secretlintignore` やリポジトリ内の `.secretlintignore` に記載したパスも検査対象です。リポジトリ内の `.secretlintignore` ファイル自体は検査対象外です。Docker を利用できない場合や secret が検出された場合、commit は中止されます。
 
 Docker が利用できる状態か確認してください。検査を意図的に省略する場合は `git commit --no-verify` を使います。
 
