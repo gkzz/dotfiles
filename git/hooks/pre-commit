@@ -35,7 +35,8 @@ extract_index() {
     if [[ "$metadata" == 160000\ * ]]; then
       continue
     fi
-    # Preserve v13 scan coverage by preventing v14 from loading ignore files.
+    # Do not allow ignore files to reduce staged-file scan coverage.
+    # Secretlint automatically loads .secretlintignore files from the snapshot.
     if [[ "${file##*/}" == .secretlintignore ]]; then
       continue
     fi
