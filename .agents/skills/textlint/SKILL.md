@@ -27,6 +27,14 @@ bash "$HOME/.agents/skills/textlint/scripts/lint-ja.sh" "./記事の例.md"
 ```
 
 クローンから直接使う場合は、このスキルの `scripts/lint-ja.sh` を指定する。
+実行には dotfiles の mise 設定で指定した Node.js を使う。
+
+出力は JSON 配列として読み、依頼されたファイルの絶対パスと各要素の `filePath` を照合する。
+ディレクトリ指定では先に対象ファイルを列挙する。次の基準でファイルごとに結果を分ける。
+
+- 結果に含まれ、`messages` が空なら指摘なし。指摘があれば内容と位置を確認する。
+- 結果にないファイルは未検査とし、除外理由は確認できた場合だけ添える。空配列 `[]` は検査件数ゼロを表す。
+- 終了コード 2 以上、JSON の欠落や破損は実行失敗として標準エラーを確認する。終了コード 1 でも有効な指摘は報告する。
 
 dotfiles の依存が未導入なら、dotfiles ルートでの初回手順 `mise exec -- pnpm install --frozen-lockfile` を案内する。
 `pnpm run lint:docs` は dotfiles 自身の文書も対象にするため、外部の文書だけを調べるときは使わない。
