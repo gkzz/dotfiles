@@ -14,6 +14,27 @@ import { describe, it } from "node:test";
 import { assertExit, repositoryRoot, run } from "./helpers/process.js";
 
 describe("documentation lint integration", () => {
+  it("respects the calling project's .textlintignore through the skill link", (t) => {
+    const cwd = mkdtempSync(path.join(os.tmpdir(), "textlint project "));
+    t.after(() => rmSync(cwd, { recursive: true, force: true }));
+    const skill = path.join(cwd, "skill");
+    symlinkSync(path.join(repositoryRoot, ".agents/skills/textlint"), skill, "dir");
+    writeFileSync(path.join(cwd, ".textlintignore"), "skip.md\n");
+    writeFileSync(path.join(cwd, "skip.md"), "作業を行う。\n");
+    const included = path.join(cwd, "keep article.md");
+    const lint = () =>
+      run(
+        "bash",
+        [path.join(skill, "scripts/lint-ja.sh"), "./keep article.md", "./skip.md"],
+        { cwd },
+      );
+
+    writeFileSync(included, "作業する。\n");
+    assertExit(lint(), 0, "ignore the finding in skip.md");
+    writeFileSync(included, "作業を行う。\n");
+    assertExit(lint(), 1, "detect the same finding in the included file");
+  });
+
   it("uses the production script and ignore file to select documentation", (t) => {
     // macOS temporary paths can resolve from /var to /private/var.
     const cwd = realpathSync(

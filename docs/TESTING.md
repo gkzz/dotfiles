@@ -30,7 +30,7 @@ textlint のテストには依存パッケージが必要です。初回は `mis
 | シェル起動 | `mise run dotfiles:test:shell`（操作用設定を指定） | [起動テスト7件](#shell-startup-tests)で OS ごとの初期化と PATH を確認 |
 | Git hook（模擬 Docker） | `make test-git-hooks` | 12ケースでステージ済み内容、ignore、設定、失敗時の処理、Git からのフック実行を確認 |
 | Git hook（実 Docker） | `mise exec -- node --test tests/git-hooks-docker.test.js` | 5ケースで Git からフックを起動し、Secretlint がステージ済みの秘密鍵を検出してコミットを拒否することを確認 |
-| textlint | `mise run dotfiles:test:textlint`（操作用設定を指定） | 本番コマンドと設定による README・docs・隠しディレクトリ内のスキルの選択、ignore と対象外ファイルの除外 |
+| textlint | `mise run dotfiles:test:textlint`（操作用設定を指定） | 本番コマンドと設定による README・docs・隠しディレクトリ内のスキルの選択、ignore と対象外ファイルの除外、スキル経由での作業先の除外設定 |
 | Codex | `mise run dotfiles:test:codex`（操作用設定を指定） | 共通設定の上書き、モデル初期値の補完、端末固有設定の保持、通常ファイルと権限、再適用・解除、共有承認ルールの判定 |
 | Help | [test.yml](../.github/workflows/test.yml) | Makefile と補助スクリプトの help 出力 |
 | Dry-run | [test.yml](../.github/workflows/test.yml) | packages と dotfiles を除いた bootstrap の dry-run が完了すること |
