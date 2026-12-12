@@ -26,8 +26,11 @@ $code-review src/auth/
 レビュー対象コードは原則変更せず、最後に要約とテストの実行結果・未確認事項を示します。
 詳しい手順と出典は [SKILL.md](../.agents/skills/code-review/SKILL.md) を参照してください。
 
-`code-review` は、[code-analysis](../.agents/subagents/code-analysis.toml) サブエージェント1つへ
+`code-review` では、誤字修正など対象だけで影響を判断できる軽微な変更は親が直接確認します。
+それ以外は、[code-analysis](../.agents/subagents/code-analysis.toml) サブエージェント1つへ
 差分・既存実装・呼び出し経路・影響範囲・関連テストの調査を委譲します。
+たとえば設定の既定値を1行変えた場合も、利用側への影響を調べる間に親が要件を確認します。
+
 定義の正本は `.agents/subagents/` に置き、同じ適用手順で `~/.codex/agents/code-analysis.toml` にコピーします。
 Codex は起動時に定義ファイルのシンボリックリンクを拒否するため、通常ファイルとして配置します。
 定義を更新したときは、再度適用してください。
