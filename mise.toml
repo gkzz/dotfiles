@@ -53,3 +53,4 @@ direnv = "2.38.2"
 "~/.agents/skills/pr-body" = { source = ".agents/skills/pr-body", mode = "symlink" }
 "~/.agents/skills/renodash-dashboard" = { source = ".agents/skills/renodash-dashboard", mode = "symlink" }
 "~/.agents/skills/renodash-weekly-review" = { source = ".agents/skills/renodash-weekly-review", mode = "symlink" }
+"~/.agents/skills/textlint" = { source = ".agents/skills/textlint", mode = "symlink" }
