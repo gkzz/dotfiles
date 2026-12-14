@@ -19,6 +19,11 @@ function isolatedEnvironment(cwd, extra = {}) {
   return {
     PATH: `${cwd}${path.delimiter}${process.env.PATH}`,
     HOME: process.env.HOME,
+    // setup-mise keeps CI tools and state outside HOME.
+    MISE_DATA_DIR: process.env.MISE_DATA_DIR,
+    MISE_CACHE_DIR: process.env.MISE_CACHE_DIR,
+    MISE_STATE_DIR: process.env.MISE_STATE_DIR,
+    MISE_CONFIG_DIR: process.env.MISE_CONFIG_DIR,
     MISE_NODE_VERSION: "18.0.0",
     ...extra,
   };
