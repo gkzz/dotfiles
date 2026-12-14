@@ -1,5 +1,6 @@
-#!/usr/bin/env bash
+#!/bin/bash -p
 set -eu
+export PATH=/usr/bin:/bin
 lang=${1:-}
 case "$lang" in
   ja) rules=(preset-ja-technical-writing) ;;
@@ -24,6 +25,8 @@ for rule in "${rules[@]}"; do
   fi
 done
 
+# Resolve mise only from the trusted installation paths, never the caller's PATH.
+export PATH="$HOME/.local/bin:$root/.mise-ci/mise-bin:/home/linuxbrew/.linuxbrew/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin"
 if ! node=$(cd "$root" && unset MISE_NODE_VERSION && MISE_CONFIG_FILE="$root/mise.toml" mise which node); then
   echo "Cannot resolve Node.js. Check mise and run mise install node in $root." >&2
   exit 2

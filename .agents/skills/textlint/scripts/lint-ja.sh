@@ -1,2 +1,2 @@
-#!/usr/bin/env bash
-exec bash "$(dirname "${BASH_SOURCE[0]}")/lint.sh" ja "$@"
+#!/bin/bash -p
+exec /bin/bash -p "$(/usr/bin/dirname "${BASH_SOURCE[0]}")/lint.sh" ja "$@"

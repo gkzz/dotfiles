@@ -46,8 +46,8 @@ function createCallerProject(t, label, sourceText) {
 
 function lintWithSkill(cwd, skill, language, expected, ...files) {
   const result = run(
-    "bash",
-    [path.join(skill, "scripts", `lint-${language}.sh`), ...files],
+    "/bin/bash",
+    ["-p", path.join(skill, "scripts", `lint-${language}.sh`), ...files],
     { cwd, env: isolatedEnvironment(cwd) },
   );
   assert.ifError(result.error);
@@ -106,11 +106,16 @@ describe("documentation lint integration", () => {
     const environmentMarker = path.join(cwd, "child-environment");
     const preload = path.join(cwd, "preload.cjs");
     const injectedPackage = path.join(cwd, "node_modules", "textlint-rule-write-good");
+    const isolatedHome = path.join(cwd, "isolated-home");
+    const trustedBin = path.join(isolatedHome, ".local", "bin");
     const fakeBin = path.join(cwd, "fake-bin");
     const nodeWrapper = path.join(cwd, "selected-node");
+    const trustedMise = path.join(trustedBin, "mise");
     const fakeMise = path.join(fakeBin, "mise");
+    const fakeMiseMarker = path.join(cwd, "fake-mise-ran");
 
     mkdirSync(injectedPackage, { recursive: true });
+    mkdirSync(trustedBin, { recursive: true });
     mkdirSync(fakeBin, { recursive: true });
     writeFileSync(
       preload,
@@ -130,18 +135,24 @@ describe("documentation lint integration", () => {
       { mode: 0o755 },
     );
     writeFileSync(
-      fakeMise,
+      trustedMise,
       `#!/bin/sh\nprintf '%s\\n' ${JSON.stringify(nodeWrapper)}\n`,
+      { mode: 0o755 },
+    );
+    writeFileSync(
+      fakeMise,
+      `#!/bin/sh\nprintf '%s\\n' 'executed' > ${JSON.stringify(fakeMiseMarker)}\nexit 92\n`,
       { mode: 0o755 },
     );
 
     writeFileSync(included, "A short sentence is clear.\n");
     const result = run(
-      "bash",
-      [path.join(skill, "scripts/lint-en.sh"), "./keep article.md"],
+      "/bin/bash",
+      ["-p", path.join(skill, "scripts/lint-en.sh"), "./keep article.md"],
       {
         cwd,
         env: isolatedEnvironment(cwd, {
+          HOME: isolatedHome,
           PATH: `${fakeBin}${path.delimiter}${cwd}${path.delimiter}${process.env.PATH}`,
           NODE_OPTIONS: `--require="${preload}"`,
           NODE_PATH: path.join(cwd, "node_modules"),
@@ -156,6 +167,7 @@ describe("documentation lint integration", () => {
       { filePath: realpathSync(included), messages: [] },
     ]);
     assert.equal(existsSync(marker), false);
+    assert.equal(existsSync(fakeMiseMarker), false);
     assert.deepEqual(readFileSync(environmentMarker, "utf8").trim().split("\n"), [
       "unset",
       "unset",
@@ -174,7 +186,7 @@ describe("documentation lint integration", () => {
       copyFileSync(path.join(repositoryRoot, script), path.join(cwd, script));
     }
     const script = ".agents/skills/textlint/scripts/lint-ja.sh";
-    const result = run("bash", [script, "README.md"], { cwd });
+    const result = run("/bin/bash", ["-p", script, "README.md"], { cwd });
     assertExit(result, 2, "missing dependencies");
     assert.match(result.stderr, /mise exec -- pnpm install --frozen-lockfile/);
   });
@@ -255,7 +267,7 @@ it("matches local findings in the isolated container", {
 }, (t) => {
   const { cwd, skill, included } = createCallerProject(t, "Docker", "作業を行う。\n");
   const dockerLint = (lang, ...files) =>
-    run("bash", [path.join(skill, "scripts/lint-docker.sh"), lang, ...files], { cwd });
+    run("/bin/bash", ["-p", path.join(skill, "scripts/lint-docker.sh"), lang, ...files], { cwd });
 
   for (const [lang, article] of [
     ["ja", "作業を行う。\n"],

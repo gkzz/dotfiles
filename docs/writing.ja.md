@@ -53,8 +53,8 @@ docker build -f .config/textlint/Dockerfile -t dotfiles-textlint:local .
 作業先のルートから、言語と対象ファイルを指定します。
 
 ```bash
-bash "$HOME/.agents/skills/textlint/scripts/lint-docker.sh" ja "./記事.md"
-bash "$HOME/.agents/skills/textlint/scripts/lint-docker.sh" en "./docs/guide.md"
+/bin/bash -p "$HOME/.agents/skills/textlint/scripts/lint-docker.sh" ja "./記事.md"
+/bin/bash -p "$HOME/.agents/skills/textlint/scripts/lint-docker.sh" en "./docs/guide.md"
 ```
 
 ローカルの Docker を使い、指定した文書とルートの `.textlintignore` だけを一時ディレクトリにコピーします。

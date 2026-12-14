@@ -24,8 +24,8 @@ description: textlint で日本語や英語の Markdown やテキストを校正
 対象のパスは個別の引数として渡す。除外設定が別の場所にある場合は作業先の手順に従う。
 
 ```bash
-bash "$HOME/.agents/skills/textlint/scripts/lint-ja.sh" "./記事の例.md"
-bash "$HOME/.agents/skills/textlint/scripts/lint-en.sh" "./guide.md"
+/bin/bash -p "$HOME/.agents/skills/textlint/scripts/lint-ja.sh" "./記事の例.md"
+/bin/bash -p "$HOME/.agents/skills/textlint/scripts/lint-en.sh" "./guide.md"
 ```
 
 クローンから直接使う場合は、このスキルの `scripts/` にある各スクリプトを指定する。
@@ -34,7 +34,7 @@ bash "$HOME/.agents/skills/textlint/scripts/lint-en.sh" "./guide.md"
 Docker 版は作業先のルートから、通常ファイルを相対パスで指定する。事前に [執筆ガイド](../../../docs/writing.ja.md#docker) に従ってイメージを作成する。
 
 ```bash
-bash "$HOME/.agents/skills/textlint/scripts/lint-docker.sh" en "./guide.md"
+/bin/bash -p "$HOME/.agents/skills/textlint/scripts/lint-docker.sh" en "./guide.md"
 ```
 
 Docker 版の `filePath` は `/work/` を作業先のルートに読み替える。

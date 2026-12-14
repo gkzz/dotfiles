@@ -1,5 +1,6 @@
-#!/usr/bin/env bash
+#!/bin/bash -p
 set -eu
+export PATH="/usr/bin:/bin:/usr/local/bin:/opt/homebrew/bin:/home/linuxbrew/.linuxbrew/bin:$HOME/.docker/bin:$HOME/.local/bin"
 
 if (( $# < 2 )) || [[ $1 != ja && $1 != en ]]; then
   echo "Usage: bash lint-docker.sh {ja|en} FILE..." >&2
