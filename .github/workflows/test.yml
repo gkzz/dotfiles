@@ -42,7 +42,12 @@ jobs:
       - name: Install documentation lint dependencies
         run: mise exec -- pnpm install --frozen-lockfile
 
+      - name: Build the textlint image
+        run: docker build -f .config/textlint/Dockerfile -t dotfiles-textlint:local .
+
       - name: Run bootstrap dry-run, Makefile, Git hook and textlint tests
+        env:
+          TEXTLINT_TEST_DOCKER: "1"
         run: make test
 
       - name: Run Git hook integration tests with Docker

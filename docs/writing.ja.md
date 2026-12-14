@@ -21,7 +21,7 @@ mise exec -- pnpm run lint:docs:fix
 
 自動修正後は差分を読み、意味が変わっていないか確認してください。
 
-対象は README、`docs/`、`.agents/skills/` の Markdown です。英語で管理する `renodash-dashboard` と `renodash-weekly-review` は除外します。英語専用ルールは導入していません。
+対象は README、`docs/`、`.agents/skills/` の Markdown です。英語で管理する `renodash-dashboard` と `renodash-weekly-review` は除外します。
 
 設定は `.config/textlint/` に置きます。日本語の技術文書向けプリセットを使い、一文の長さは120文字を上限とします。上限を超えると検査はエラーになります。文体の混在、漢字の連続、弱い表現のルールは無効にしています。スキルの指示文や技術用語も扱うためです。
 
@@ -36,6 +36,32 @@ $textlint 変更した記事を校正して
 $textlint gkzz/dotfiles のルールで README.md を校正して修正して
 ```
 
-設定の指定がなければ作業先の設定を優先し、設定がない場合は日本語の文書に dotfiles のルールを使います。
-英語用の設定がない場合、Codex は英文を読み、提案を textlint の指摘と分けて報告します。
+既定では dotfiles の設定と依存を使い、作業先の `.textlintignore` を適用します。
+作業先の設定を指定する場合は、ルールや npm scripts の実行内容を確認してください。
+英語では1文35語を上限とし、`write-good` で冗長な表現などを検査します。
 修正を依頼しない場合は、指摘と修正案だけを返します。
+
+### Docker
+
+第三者の PR を調べる場合は、信頼できる dotfiles のルートで次のイメージを作成します。
+依存や設定を更新したら再ビルドしてください。ビルド時にはネットワークを使います。
+
+```bash
+docker build -f .config/textlint/Dockerfile -t dotfiles-textlint:local .
+```
+
+作業先のルートから、言語と対象ファイルを指定します。
+
+```bash
+/bin/bash -p "$HOME/.agents/skills/textlint/scripts/lint-docker.sh" ja "./記事.md"
+/bin/bash -p "$HOME/.agents/skills/textlint/scripts/lint-docker.sh" en "./docs/guide.md"
+```
+
+ローカルの Docker を使い、指定した文書とルートの `.textlintignore` だけを一時ディレクトリにコピーします。
+対象は相対パスの `.md`、`.markdown`、`.txt` です。シンボリックリンクは指定できません。
+コンテナにはコピーを読み取り専用で渡し、ネットワークを無効にして一般ユーザーで実行します。
+出力の `/work/` は作業先のルートを表します。
+
+通常版と Docker 版は、校正用の Node.js に固定の `PATH` だけを渡します。
+Docker が設定するプロキシの環境変数も、Node.js の起動前に取り除きます。
+通常版では、ホストのファイルや通信へのアクセス制限は実行環境に依存します。

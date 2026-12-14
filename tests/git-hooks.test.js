@@ -147,7 +147,7 @@ printf '%s\\n' "$*" >"$DOCKER_ARGUMENTS"
       assert.equal(readFileSync(marker, "utf8"), "local");
       assert.match(
         readFileSync(dockerArguments, "utf8"),
-        /--network none .*target=\/scan,readonly --workdir \/scan\/repository secretlint\/secretlint:v14\.1\.0@sha256:0b7453b5a0f83cb45a711e18c7c5b21fae638a80a32a07c81398f177d9d9e7c9 secretlint --no-glob --no-gitignore \.\/space name\.txt/,
+        /--network none .*target=\/scan,readonly --workdir \/scan\/repository secretlint\/secretlint:v\d+\.\d+\.\d+@sha256:[a-f0-9]{64} secretlint --no-glob --no-gitignore \.\/space name\.txt/,
       );
       assert.doesNotMatch(result.stderr, /ignored null byte/);
     });

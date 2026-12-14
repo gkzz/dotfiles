@@ -146,7 +146,7 @@ Bash には依存パッケージの定義がなく、Go・Python のモジュー
 
 ```bash
 mise install --locked node pnpm
-mise exec -- pnpm install --frozen-lockfile
+mise exec -- pnpm install --frozen-lockfile --ignore-scripts
 ```
 
 文章の検査・自動修正は[日本語の執筆ガイド](writing.ja.md#linting-with-textlint)、lint とテストの実行方法・確認範囲は[テスト](TESTING.md)を参照してください。
