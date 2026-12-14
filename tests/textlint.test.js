@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import {
   copyFileSync,
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -14,50 +15,160 @@ import path from "node:path";
 import { describe, it } from "node:test";
 import { assertExit, repositoryRoot, run } from "./helpers/process.js";
 
+function isolatedEnvironment(cwd, extra = {}) {
+  return {
+    PATH: `${cwd}${path.delimiter}${process.env.PATH}`,
+    HOME: process.env.HOME,
+    MISE_NODE_VERSION: "18.0.0",
+    ...extra,
+  };
+}
+
+function createCallerProject(t, label, sourceText) {
+  const cwd = mkdtempSync(path.join(os.tmpdir(), `textlint ${label} `));
+  t.after(() => rmSync(cwd, { recursive: true, force: true }));
+  const skill = path.join(cwd, "skill");
+  symlinkSync(path.join(repositoryRoot, ".agents/skills/textlint"), skill, "dir");
+  writeFileSync(path.join(cwd, ".textlintignore"), "skip.md\n");
+  const included = path.join(cwd, "keep article.md");
+  writeFileSync(path.join(cwd, "skip.md"), sourceText);
+  // Fail if the launcher resolves node from the caller's PATH.
+  writeFileSync(path.join(cwd, "node"), "#!/bin/sh\nexit 87\n", { mode: 0o755 });
+  // A caller's textlint config must not replace the skill's selected rules.
+  writeFileSync(path.join(cwd, ".textlintrc.json"), '{"rules":{"missing-rule":true}}');
+  return { cwd, skill, included };
+}
+
+function lintWithSkill(cwd, skill, language, expected, ...files) {
+  const result = run(
+    "bash",
+    [path.join(skill, "scripts", `lint-${language}.sh`), ...files],
+    { cwd, env: isolatedEnvironment(cwd) },
+  );
+  assert.ifError(result.error);
+  assertExit(result, expected, `dotfiles ${language === "ja" ? "Japanese" : "English"} rules`);
+  return JSON.parse(result.stdout);
+}
+
 describe("documentation lint integration", () => {
   it("respects the calling project's .textlintignore through the skill link", (t) => {
-    const cwd = mkdtempSync(path.join(os.tmpdir(), "textlint project "));
-    t.after(() => rmSync(cwd, { recursive: true, force: true }));
-    const skill = path.join(cwd, "skill");
-    symlinkSync(path.join(repositoryRoot, ".agents/skills/textlint"), skill, "dir");
-    writeFileSync(path.join(cwd, ".textlintignore"), "skip.md\n");
-    writeFileSync(path.join(cwd, "skip.md"), "作業を行う。\n");
-    const included = path.join(cwd, "keep article.md");
-    // Fail if the launcher resolves node from the caller's PATH.
-    writeFileSync(path.join(cwd, "node"), "#!/bin/sh\nexit 87\n", { mode: 0o755 });
-    writeFileSync(path.join(cwd, ".textlintrc.json"), '{"rules":{"missing-rule":true}}');
-    const lint = (expected, ...files) => {
-      const result = run("bash", [path.join(skill, "scripts/lint-ja.sh"), ...files], {
-        cwd,
-        env: {
-          ...process.env,
-          PATH: cwd + path.delimiter + process.env.PATH,
-          MISE_NODE_VERSION: "18.0.0",
-        },
-      });
-      assertExit(result, expected, "dotfiles Japanese rules");
-      return JSON.parse(result.stdout);
-    };
-
-    assert.deepEqual(lint(0, "./skip.md"), []);
+    const { cwd, skill, included } = createCallerProject(t, "Japanese", "作業を行う。\n");
+    assert.deepEqual(lintWithSkill(cwd, skill, "ja", 0, "./skip.md"), []);
     writeFileSync(included, "作業する。\n");
-    assert.deepEqual(lint(0, "./keep article.md", "./skip.md"), [
+    assert.deepEqual(lintWithSkill(cwd, skill, "ja", 0, "./keep article.md", "./skip.md"), [
       { filePath: realpathSync(included), messages: [] },
     ]);
     const article = "作業を行う。\n";
     writeFileSync(included, article);
-    const findings = lint(1, "./keep article.md", "./skip.md");
+    const findings = lintWithSkill(cwd, skill, "ja", 1, "./keep article.md", "./skip.md");
     assert.deepEqual(findings.map((item) => item.filePath), [realpathSync(included)]);
     assert.match(findings[0].messages[0].ruleId, /ja-no-redundant-expression/);
     assert.equal(readFileSync(included, "utf8"), article);
   });
 
+  it("applies the English rules and respects the calling project's ignore file", (t) => {
+    const { cwd, skill, included } = createCallerProject(
+      t,
+      "English",
+      "In order to improve writing, use clear words.\n",
+    );
+    assert.deepEqual(lintWithSkill(cwd, skill, "en", 0, "./skip.md"), []);
+    writeFileSync(included, "Clear writing helps readers understand instructions.\n");
+    assert.deepEqual(lintWithSkill(cwd, skill, "en", 0, "./keep article.md", "./skip.md"), [
+      { filePath: realpathSync(included), messages: [] },
+    ]);
+
+    const verboseSentence = "In order to improve writing, authors should use clear words that readers can understand easily.";
+    writeFileSync(included, `${verboseSentence}\n`);
+    const styleFindings = lintWithSkill(cwd, skill, "en", 1, "./keep article.md");
+    assert.deepEqual(styleFindings.map((item) => item.filePath), [realpathSync(included)]);
+    assert.ok(styleFindings[0].messages.some((message) => message.ruleId === "write-good"));
+
+    const longSentence = `This ${Array(35).fill("carefully").join(" ")} written sentence contains far too many words for the configured limit.`;
+    writeFileSync(included, `${longSentence}\n`);
+    const lengthFindings = lintWithSkill(cwd, skill, "en", 1, "./keep article.md");
+    assert.ok(lengthFindings[0].messages.some((message) => message.ruleId === "en-max-word-count"));
+    assert.equal(readFileSync(included, "utf8"), `${longSentence}\n`);
+  });
+
+  it("isolates the selected rules from caller module paths and credentials", (t) => {
+    const { cwd, skill, included } = createCallerProject(
+      t,
+      "environment",
+      "A short sentence is clear.\n",
+    );
+    const marker = path.join(cwd, "injection-marker");
+    const environmentMarker = path.join(cwd, "child-environment");
+    const preload = path.join(cwd, "preload.cjs");
+    const injectedPackage = path.join(cwd, "node_modules", "textlint-rule-write-good");
+    const fakeBin = path.join(cwd, "fake-bin");
+    const nodeWrapper = path.join(cwd, "selected-node");
+    const fakeMise = path.join(fakeBin, "mise");
+
+    mkdirSync(injectedPackage, { recursive: true });
+    mkdirSync(fakeBin, { recursive: true });
+    writeFileSync(
+      preload,
+      `require("node:fs").writeFileSync(${JSON.stringify(marker)}, "preloaded");\n`,
+    );
+    writeFileSync(
+      path.join(injectedPackage, "package.json"),
+      '{"name":"textlint-rule-write-good","main":"index.cjs"}',
+    );
+    writeFileSync(
+      path.join(injectedPackage, "index.cjs"),
+      `require("node:fs").writeFileSync(${JSON.stringify(marker)}, "NODE_PATH loaded");\nmodule.exports = {};\n`,
+    );
+    writeFileSync(
+      nodeWrapper,
+      `#!/bin/sh\nprintf '%s\\n' "\${GITHUB_TOKEN-unset}" "\${AWS_SECRET_ACCESS_KEY-unset}" "\${NODE_OPTIONS-unset}" "\${NODE_PATH-unset}" > ${JSON.stringify(environmentMarker)}\nexec ${JSON.stringify(process.execPath)} "$@"\n`,
+      { mode: 0o755 },
+    );
+    writeFileSync(
+      fakeMise,
+      `#!/bin/sh\nprintf '%s\\n' ${JSON.stringify(nodeWrapper)}\n`,
+      { mode: 0o755 },
+    );
+
+    writeFileSync(included, "A short sentence is clear.\n");
+    const result = run(
+      "bash",
+      [path.join(skill, "scripts/lint-en.sh"), "./keep article.md"],
+      {
+        cwd,
+        env: isolatedEnvironment(cwd, {
+          PATH: `${fakeBin}${path.delimiter}${cwd}${path.delimiter}${process.env.PATH}`,
+          NODE_OPTIONS: `--require="${preload}"`,
+          NODE_PATH: path.join(cwd, "node_modules"),
+          GITHUB_TOKEN: "test-token-value",
+          AWS_SECRET_ACCESS_KEY: "test-secret-value",
+        }),
+      },
+    );
+    assert.ifError(result.error);
+    assertExit(result, 0, "isolated English rule execution");
+    assert.deepEqual(JSON.parse(result.stdout), [
+      { filePath: realpathSync(included), messages: [] },
+    ]);
+    assert.equal(existsSync(marker), false);
+    assert.deepEqual(readFileSync(environmentMarker, "utf8").trim().split("\n"), [
+      "unset",
+      "unset",
+      "unset",
+      "unset",
+    ]);
+  });
+
   it("explains how to install missing dotfiles dependencies", (t) => {
     const cwd = mkdtempSync(path.join(os.tmpdir(), "textlint missing "));
     t.after(() => rmSync(cwd, { recursive: true, force: true }));
+    const scripts = ["lint-ja.sh", "lint.sh"];
+    for (const name of scripts) {
+      const script = path.join(".agents/skills/textlint/scripts", name);
+      mkdirSync(path.dirname(path.join(cwd, script)), { recursive: true });
+      copyFileSync(path.join(repositoryRoot, script), path.join(cwd, script));
+    }
     const script = ".agents/skills/textlint/scripts/lint-ja.sh";
-    mkdirSync(path.dirname(path.join(cwd, script)), { recursive: true });
-    copyFileSync(path.join(repositoryRoot, script), path.join(cwd, script));
     const result = run("bash", [script, "README.md"], { cwd });
     assertExit(result, 2, "missing dependencies");
     assert.match(result.stderr, /mise exec -- pnpm install --frozen-lockfile/);
@@ -132,4 +243,54 @@ describe("documentation lint integration", () => {
       [".agents/skills/example/SKILL.md", "README.md", "docs/nested/guide.md"],
     );
   });
+});
+
+it("matches local findings in the isolated container", {
+  skip: process.env.TEXTLINT_TEST_DOCKER !== "1",
+}, (t) => {
+  const { cwd, skill, included } = createCallerProject(t, "Docker", "作業を行う。\n");
+  const dockerLint = (lang, ...files) =>
+    run("bash", [path.join(skill, "scripts/lint-docker.sh"), lang, ...files], { cwd });
+
+  for (const [lang, article] of [
+    ["ja", "作業を行う。\n"],
+    ["en", "In order to improve writing, use clear words.\n"],
+  ]) {
+    writeFileSync(included, article);
+    const files = ["./keep article.md", "./skip.md"];
+    const [local] = lintWithSkill(cwd, skill, lang, 1, ...files);
+    const result = dockerLint(lang, ...files);
+    assert.ifError(result.error);
+    assertExit(result, 1, lang);
+    assert.deepEqual(JSON.parse(result.stdout), [
+      { filePath: "/work/keep article.md", messages: local.messages },
+    ]);
+    assert.equal(readFileSync(included, "utf8"), article);
+  }
+
+  symlinkSync(included, path.join(cwd, "link.md"));
+  for (const file of ["link.md", "../outside.md", included]) {
+    assertExit(dockerLint("en", file), 2, file);
+  }
+});
+
+it("removes Docker proxy variables before starting the textlint entrypoint", {
+  skip: process.env.TEXTLINT_TEST_DOCKER !== "1",
+}, (t) => {
+  const cwd = mkdtempSync(path.join(os.tmpdir(), "textlint docker env "));
+  t.after(() => rmSync(cwd, { recursive: true, force: true }));
+  const probe = path.join(cwd, "textlint.js");
+  writeFileSync(probe, "console.log(JSON.stringify(Object.keys(process.env)));\n", { mode: 0o644 });
+  const proxies = ["HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY"]
+    .flatMap((key) => [key, key.toLowerCase()]);
+  const result = run("docker", [
+    "run", "--rm", "--pull=never", "--network", "none", "--read-only",
+    "--mount",
+    `type=bind,src=${probe},dst=/opt/textlint/node_modules/textlint/bin/textlint.js,readonly`,
+    ...proxies.flatMap((key) => ["--env", `${key}=dummy.invalid`]),
+    "dotfiles-textlint:local",
+  ]);
+  assert.ifError(result.error);
+  assertExit(result, 0, "Docker proxy environment isolation");
+  assert.deepEqual(JSON.parse(result.stdout), ["PATH"]);
 });

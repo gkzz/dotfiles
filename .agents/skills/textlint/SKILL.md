@@ -1,6 +1,6 @@
 ---
 name: textlint
-description: textlint で日本語や英語の Markdown やテキストを校正するときに使う。別リポジトリでも gkzz/dotfiles の日本語ルールで検査できる。修正は依頼された場合に行う。
+description: textlint で日本語や英語の Markdown やテキストを校正するときに使う。別リポジトリでも gkzz/dotfiles の日英ルールで検査できる。修正は依頼された場合に行う。
 ---
 
 # textlint での校正
@@ -8,26 +8,36 @@ description: textlint で日本語や英語の Markdown やテキストを校正
 ## 対象と設定
 
 - 指定されたファイルやディレクトリを対象にする。「変更した記事」なら Git のステージ済み、未ステージ、未追跡から現存する記事を重複なく選ぶ。ファイル全体を検査し、変更箇所と既存の指摘を区別する。
-- 設定の指定があれば優先する。指定がなければ対象プロジェクトの textlint 設定、除外設定、実行手順を確認し、対象に絞って使う。設定がなければ文書の言語に応じて次の手順を使う。
-- 対象プロジェクトに依存や設定を追加しない。プロジェクトの設定で実行できない場合は理由を伝え、別の設定による結果と混同しない。
+- 通常は dotfiles の設定と依存を使う。作業先の設定や npm scripts は自動実行しない。作業先の設定を明示的に指定された場合は、実行内容と信頼性を確認してから使う。
+- 作業先に設定や依存を追加しない。サンドボックスで失敗したら原因を確認し、自動的に制限を解除しない。
+- 第三者の PR など信頼できない文書には、信頼できる dotfiles の Docker 版を使う。Docker が利用できない場合は未検査と報告し、通常実行に切り替えない。
 
 ## 言語ごとの扱い
 
-- リポジトリ全体の言語で決めず、文書ごとに本文を確認する。日本語には dotfiles の日本語ルールを使う。
-- 英語に使える設定がない場合は、textlint 未実行と明記する。英文の文法や表現を読み、提案は textlint の指摘と分ける。textlint のみを依頼された場合は対象外として報告する。
-- 日英が混在する文書では、各指摘が該当箇所の言語に合うか確認する。日本語ルールで英文の正しさを判定しない。
+- リポジトリ全体の言語で決めず、文書ごとに本文を確認する。日本語には `lint-ja.sh`、英語には `lint-en.sh` を使う。
+- 英語は1文35語を上限とし、`write-good` で冗長な表現などを検査する。文法や表現について独自に提案する場合は、textlint の指摘と分ける。
+- 日英が混在する文書では両方を実行し、各指摘が該当箇所の言語に合うか確認する。日本語ルールで英文の正しさを判定しない。
 
-## dotfiles の日本語ルールで検査する
+## dotfiles の日英ルールで検査する
 
 作業先の .textlintignore を適用するため、作業先のルートから次のコマンドを実行する。
 対象のパスは個別の引数として渡す。除外設定が別の場所にある場合は作業先の手順に従う。
 
 ```bash
 bash "$HOME/.agents/skills/textlint/scripts/lint-ja.sh" "./記事の例.md"
+bash "$HOME/.agents/skills/textlint/scripts/lint-en.sh" "./guide.md"
 ```
 
-クローンから直接使う場合は、このスキルの `scripts/lint-ja.sh` を指定する。
+クローンから直接使う場合は、このスキルの `scripts/` にある各スクリプトを指定する。
 実行には dotfiles の mise 設定で指定した Node.js を使う。
+
+Docker 版は作業先のルートから、通常ファイルを相対パスで指定する。事前に [執筆ガイド](../../../docs/writing.ja.md#docker) に従ってイメージを作成する。
+
+```bash
+bash "$HOME/.agents/skills/textlint/scripts/lint-docker.sh" en "./guide.md"
+```
+
+Docker 版の `filePath` は `/work/` を作業先のルートに読み替える。
 
 出力は JSON 配列として読み、依頼されたファイルの絶対パスと各要素の `filePath` を照合する。
 ディレクトリ指定では先に対象ファイルを列挙する。次の基準でファイルごとに結果を分ける。
@@ -36,7 +46,7 @@ bash "$HOME/.agents/skills/textlint/scripts/lint-ja.sh" "./記事の例.md"
 - 結果にないファイルは未検査とし、除外理由は確認できた場合だけ添える。空配列 `[]` は検査件数ゼロを表す。
 - 終了コード 2 以上、JSON の欠落や破損は実行失敗として標準エラーを確認する。終了コード 1 でも有効な指摘は報告する。
 
-dotfiles の依存が未導入なら、dotfiles ルートでの初回手順 `mise exec -- pnpm install --frozen-lockfile` を案内する。
+dotfiles の依存が未導入なら、dotfiles ルートでの初回手順 `mise exec -- pnpm install --frozen-lockfile --ignore-scripts` を案内する。
 `pnpm run lint:docs` は dotfiles 自身の文書も対象にするため、外部の文書だけを調べるときは使わない。
 
 ## 結果と修正
