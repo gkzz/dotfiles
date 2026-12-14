@@ -16,6 +16,15 @@
   customManagers: [
     {
       customType: "regex",
+      managerFilePatterns: ["/^git\\/hooks\\/pre-commit$/"],
+      matchStrings: [
+        'readonly SECRETLINT_IMAGE="(?<depName>secretlint/secretlint):(?<currentValue>v\\d+\\.\\d+\\.\\d+)@(?<currentDigest>sha256:[a-f0-9]{64})"',
+      ],
+      datasourceTemplate: "docker",
+      versioningTemplate: "docker",
+    },
+    {
+      customType: "regex",
       managerFilePatterns: ["/^mise\\.toml$/"],
       matchStrings: ['min_version = "(?<currentValue>[^"\\s]+)"'],
       depNameTemplate: "mise",
@@ -38,6 +47,21 @@
   ],
 
   packageRules: [
+    {
+      // 共有 node-preset は mise 専用のため、textlint のベースイメージにも同じ更新方針を適用する。
+      matchManagers: ["dockerfile"],
+      matchFileNames: [".config/textlint/Dockerfile"],
+      matchDepNames: ["node"],
+      separateMinorPatch: true,
+      groupName: null,
+    },
+    {
+      matchManagers: ["dockerfile"],
+      matchFileNames: [".config/textlint/Dockerfile"],
+      matchDepNames: ["node"],
+      matchUpdateTypes: ["major"],
+      enabled: false,
+    },
     {
       // 共有 Preset の toolchain グループを解除し、未分類のツールは個別に更新する。
       matchManagers: ["mise"],
