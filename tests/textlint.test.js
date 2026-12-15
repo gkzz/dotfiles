@@ -55,6 +55,43 @@ function lintWithSkill(cwd, skill, language, expected, ...files) {
   return JSON.parse(result.stdout);
 }
 
+function createDockerPreflightCase(t, mode) {
+  const cwd = mkdtempSync(path.join(os.tmpdir(), `textlint docker ${mode} `));
+  t.after(() => rmSync(cwd, { recursive: true, force: true }));
+  const bin = path.join(cwd, "bin");
+  mkdirSync(bin);
+  for (const utility of ["chmod", "cp", "dirname", "mkdir", "mktemp", "rm"]) {
+    const systemUtility = ["/usr/bin", "/bin"]
+      .map((directory) => path.join(directory, utility))
+      .find(existsSync);
+    if (systemUtility) symlinkSync(systemUtility, path.join(bin, utility));
+  }
+  const source = readFileSync(
+    path.join(repositoryRoot, ".agents/skills/textlint/scripts/lint-docker.sh"),
+    "utf8",
+  );
+  const script = path.join(cwd, "lint-docker.sh");
+  writeFileSync(
+    script,
+    source.replace(
+      /^export PATH=.*$/m,
+      `export PATH="${bin}"`,
+    ),
+    { mode: 0o755 },
+  );
+  writeFileSync(path.join(cwd, "guide.md"), "A short sentence is clear.\n");
+  if (mode !== "missing-cli") {
+    writeFileSync(
+      path.join(bin, "docker"),
+      mode === "daemon"
+        ? "#!/bin/sh\n[ \"$1\" = info ] && exit 1\nexit 0\n"
+        : "#!/bin/sh\n[ \"$1\" = info ] && exit 0\n[ \"$1\" = image ] && exit 0\nexit 0\n",
+      { mode: 0o755 },
+    );
+  }
+  return { cwd, script };
+}
+
 describe("documentation lint integration", () => {
   it("respects the calling project's .textlintignore through the skill link", (t) => {
     const { cwd, skill, included } = createCallerProject(t, "Japanese", "作業を行う。\n");
@@ -69,6 +106,30 @@ describe("documentation lint integration", () => {
     assert.deepEqual(findings.map((item) => item.filePath), [realpathSync(included)]);
     assert.match(findings[0].messages[0].ruleId, /ja-no-redundant-expression/);
     assert.equal(readFileSync(included, "utf8"), article);
+  });
+
+  it("accepts an explicit ignore path before the target files", (t) => {
+    const { cwd, skill, included } = createCallerProject(t, "custom ignore", "作業を行う。\n");
+    mkdirSync(path.join(cwd, "config"));
+    writeFileSync(path.join(cwd, "config/custom.ignore"), "keep article.md\n");
+    writeFileSync(included, "作業する。\n");
+    const result = run(
+      "/bin/bash",
+      [
+        "-p",
+        path.join(skill, "scripts/lint-ja.sh"),
+        "--ignore-path",
+        "config/custom.ignore",
+        "./keep article.md",
+        "./skip.md",
+      ],
+      { cwd, env: isolatedEnvironment(cwd) },
+    );
+    assert.ifError(result.error);
+    assertExit(result, 1, "explicit ignore path replaces the default");
+    assert.deepEqual(JSON.parse(result.stdout).map((entry) => entry.filePath), [
+      realpathSync(path.join(cwd, "skip.md")),
+    ]);
   });
 
   it("applies the English rules and respects the calling project's ignore file", (t) => {
@@ -191,6 +252,17 @@ describe("documentation lint integration", () => {
     assert.match(result.stderr, /mise exec -- pnpm install --frozen-lockfile/);
   });
 
+  it("rejects an explicit ignore path that does not exist", (t) => {
+    const { cwd, skill } = createCallerProject(t, "invalid inputs", "A short sentence is clear.\n");
+    const result = run(
+      "/bin/bash",
+      ["-p", path.join(skill, "scripts/lint-en.sh"), "--ignore-path", "./missing.ignore", "./skip.md"],
+      { cwd, env: isolatedEnvironment(cwd) },
+    );
+    assertExit(result, 2, "missing explicit ignore file");
+    assert.match(result.stderr, /readable ignore file/);
+  });
+
   it("uses the production script and ignore file to select documentation", (t) => {
     // macOS temporary paths can resolve from /var to /private/var.
     const cwd = realpathSync(
@@ -288,6 +360,55 @@ it("matches local findings in the isolated container", {
   symlinkSync(included, path.join(cwd, "link.md"));
   for (const file of ["link.md", "../outside.md", included]) {
     assertExit(dockerLint("en", file), 2, file);
+  }
+
+  mkdirSync(path.join(cwd, "linked-dir-target"));
+  writeFileSync(path.join(cwd, "linked-dir-target/guide.md"), "A short sentence is clear.\n");
+  symlinkSync(path.join(cwd, "linked-dir-target"), path.join(cwd, "linked-dir"));
+  assertExit(dockerLint("en", "linked-dir/guide.md"), 2, "symlinked parent directory");
+
+  writeFileSync(path.join(cwd, "custom.ignore"), "keep article.md\n");
+  writeFileSync(path.join(cwd, "skip.md"), "In order to improve writing, use clear words.\n");
+  const customIgnore = dockerLint(
+    "en",
+    "--ignore-path",
+    "custom.ignore",
+    "./keep article.md",
+    "./skip.md",
+  );
+  assert.ifError(customIgnore.error);
+  assertExit(customIgnore, 1, "Docker explicit ignore path replaces the default");
+  assert.deepEqual(JSON.parse(customIgnore.stdout).map((entry) => entry.filePath), [
+    "/work/skip.md",
+  ]);
+  assertExit(dockerLint("en", "./missing.md"), 2, "missing Docker target");
+
+  rmSync(path.join(cwd, ".textlintignore"));
+  writeFileSync(path.join(cwd, "external.ignore"), "skip.md\n");
+  symlinkSync(path.join(cwd, "external.ignore"), path.join(cwd, ".textlintignore"));
+  assertExit(dockerLint("en", "./skip.md"), 2, "symlinked .textlintignore");
+});
+
+it("explains Docker preflight failures", (t) => {
+  const cases = [
+    ["missing-cli", /Docker CLI not found/],
+    ["daemon", /Cannot connect to the Docker daemon/],
+    ["missing-image", /Missing Docker image: dotfiles-textlint:local/],
+  ];
+  for (const [mode, diagnostic] of cases) {
+    const { cwd, script } = createDockerPreflightCase(t, mode);
+    const result = run(
+      "/bin/bash",
+      ["-p", script, "en", "./guide.md"],
+      { cwd, env: { HOME: process.env.HOME, PATH: path.join(cwd, "bin") } },
+    );
+    assertExit(result, 2, `Docker preflight ${mode}`);
+    assert.match(result.stderr, diagnostic);
+    if (mode === "missing-image") {
+      assert.match(result.stderr, /docker build -f \.config\/textlint\/Dockerfile/);
+    } else {
+      assert.doesNotMatch(result.stderr, /docker build/);
+    }
   }
 });
 

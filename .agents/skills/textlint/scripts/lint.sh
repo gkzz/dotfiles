@@ -5,13 +5,23 @@ lang=${1:-}
 case "$lang" in
   ja) rules=(preset-ja-technical-writing) ;;
   en) rules=(en-max-word-count write-good) ;;
-  *) echo "Usage: bash lint.sh {ja|en} PATH..." >&2; exit 2 ;;
+  *) echo "Usage: bash lint.sh {ja|en} [--ignore-path FILE] PATH..." >&2; exit 2 ;;
 esac
 shift
 
-if (( $# == 0 )); then
-  echo "Usage: bash lint-$lang.sh PATH..." >&2
+if [[ ${1:-} == --ignore-path ]]; then
+  if (( $# < 3 )) || [[ ! -f $2 || ! -r $2 ]]; then
+    echo "Expected a readable ignore file and at least one target after --ignore-path" >&2
+    exit 2
+  fi
+  ignore=$2
+  shift 2
+  set -- "--ignore-path=$ignore" -- "$@"
+elif (( $# == 0 )); then
+  echo "Usage: bash lint-$lang.sh [--ignore-path FILE] PATH..." >&2
   exit 2
+else
+  set -- -- "$@"
 fi
 
 # Keep the project's working directory so textlint reads its .textlintignore.
@@ -34,4 +44,4 @@ fi
 # Only expose the runtime environment needed for linting.
 exec /usr/bin/env -i PATH=/usr/bin:/bin "$node" "$cli" \
   --rules-base-directory "$root/node_modules" \
-  --config "$root/.config/textlint/.textlintrc.$lang.json" --format json -- "$@"
+  --config "$root/.config/textlint/.textlintrc.$lang.json" --format json "$@"
