@@ -201,3 +201,24 @@ chmod 600 "$HOME/.codex/config.toml"
 次回適用では共通設定の上書きと初期値の補完が再び行われます。
 共通設定を今後適用したくない場合は mise の対象エントリを外します。
 復元後は Codex を再起動してください。
+
+## Agent Audit Skill
+
+`agent-audit` はエージェントの指示、スキル、サブエージェント、設定の関係を監査します。
+変更提案は読み取り専用で行い、ファイル修正は明示的に依頼された場合に限ります。
+差分や指定パスから始める場合も、関連する依存先と適用設定を追跡します。
+依頼時は監査したい範囲や観点だけを指定できます。
+
+```text
+$agent-audit
+$agent-audit 全体
+$agent-audit staged
+$agent-audit origin/main
+$agent-audit .agents/skills/code-review/
+$agent-audit 委譲方針に絞って
+$agent-audit コンテキスト削減の観点で
+$agent-audit 新しいSkillを追加した影響を確認して
+```
+
+引数なしは全体監査です。`staged` は HEAD と index の比較、`origin/main` は分岐点から HEAD までを対象にします。
+その他のパス指定は作業ツリーを調べます。スキルを mise で適用した後、Codex を再起動して利用してください。
