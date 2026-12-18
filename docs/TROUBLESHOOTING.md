@@ -30,3 +30,26 @@ Docker が利用できる状態か確認してください。検査を意図的�
 ## Moving the Repository
 
 dotfile は bootstrap に使った checkout を参照します。checkout を別の場所へ移した場合は、新しい場所から `make install-apply` を再実行してください。
+
+## Codex Settings Backup and Restore
+
+既存の設定を退避する場合は、Codex を終了してから次のコマンドを実行します。バックアップに秘密情報が含まれることもあるため、公開やコミットは避けてください。
+
+```bash
+if [ -f "$HOME/.codex/config.toml" ]; then
+  backup="$HOME/.local/state/dotfiles/backups/codex/$(date +%Y%m%dT%H%M%S)"
+  install -d -m 700 "$backup"
+  cp -p "$HOME/.codex/config.toml" "$backup/config.toml"
+  chmod 600 "$backup/config.toml"
+fi
+```
+
+復元するには Codex を終了し、例の `20261218T153000` を実際の退避先のディレクトリ名に置き換えます。`~/.codex/config.toml` が通常ファイルであることを確認してから実行してください。
+
+```bash
+backup="$HOME/.local/state/dotfiles/backups/codex/20261218T153000"
+cp "$backup/config.toml" "$HOME/.codex/config.toml" &&
+  chmod 600 "$HOME/.codex/config.toml"
+```
+
+復元後は Codex を再起動します。次回の適用時に共通設定が再び上書きされ、未設定のキーには初期値が入ります。

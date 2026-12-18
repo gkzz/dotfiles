@@ -73,7 +73,7 @@ make uninstall-apply # 解除
 
 変更されたファイルなど mise が識別できない対象は、診断に従って個別に対応してください。
 インストール前の状態へ戻す処理はありません。`setup` で準備した環境の削除は、利用状況に応じて判断してください。
-Codex の設定を戻す場合は[バックアップからの復元](CODEX.md#restore-from-backup)を参照してください。
+Codex の設定を戻す場合は[バックアップからの復元](TROUBLESHOOTING.md#codex-settings-backup-and-restore)を参照してください。
 
 ## mise Installation and Version Checks
 
