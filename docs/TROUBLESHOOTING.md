@@ -44,11 +44,12 @@ if [ -f "$HOME/.codex/config.toml" ]; then
 fi
 ```
 
-復元するには Codex を終了し、退避先を `backup` に設定します。`~/.codex/config.toml` が通常ファイルであることを確認してから実行してください。
+復元するには Codex を終了し、例の `20261218T153000` を実際の退避先のディレクトリ名に置き換えます。`~/.codex/config.toml` が通常ファイルであることを確認してから実行してください。
 
 ```bash
-cp "$backup/config.toml" "$HOME/.codex/config.toml"
-chmod 600 "$HOME/.codex/config.toml"
+backup="$HOME/.local/state/dotfiles/backups/codex/20261218T153000"
+cp "$backup/config.toml" "$HOME/.codex/config.toml" &&
+  chmod 600 "$HOME/.codex/config.toml"
 ```
 
 復元後は Codex を再起動します。次回の適用時に共通設定が再び上書きされ、未設定のキーには初期値が入ります。
