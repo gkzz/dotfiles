@@ -10,8 +10,8 @@
 
 スキルの発動条件や手順は各 `SKILL.md` に、委譲先の役割や制約は `.agents/subagents/` の定義に記載します。両方に同じ手順を転記せず、担当ごとに分けます。
 
-たとえば、[code-review](../.agents/skills/code-review/SKILL.md) は調査を依頼する条件と結果の検証方法を定めます。
-[code-analysis](../.agents/subagents/code-analysis.toml) は調査の範囲と報告形式を定めます。
+たとえば、[code-review](../.agents/skills/code-review/SKILL.md) は調査を依頼する条件と結果の検証方法を定め、委譲時に対象範囲と比較方法を指定します。
+[code-analysis](../.agents/subagents/code-analysis.toml) は指定された範囲での調査項目、作業上の制約、報告形式を定めます。
 委譲先を変更するときは、呼び出し元が期待する報告内容と、委譲できない場合の引き継ぎ方も確認してください。
 
 ## Third-Party Skills

@@ -5,6 +5,8 @@
 mise の配布先は `~/.codex` です。`CODEX_HOME` を変更しても配布先は変わりません。
 `AGENTS.override.md` がある場合、Codex は同じディレクトリの `AGENTS.md` よりそちらを優先します。
 
+既存の設定を残したい場合は、適用前に[Codex 設定の退避と復元](TROUBLESHOOTING.md#codex-settings-backup-and-restore)を参照してください。
+
 適用のたびに [shared.toml](../.config/codex/shared.toml) のサンドボックスと承認設定を上書きします。
 承認は本人が行います。これは適用時の設定統一であり、管理者ポリシーによる強制ではありません。
 CLI 引数や、優先順位の高い設定による変更は禁止しません。
