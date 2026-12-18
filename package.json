@@ -6,7 +6,7 @@
     "lint:docs:fix": "pnpm run lint:docs --fix"
   },
   "devDependencies": {
-    "textlint": "15.8.0",
+    "textlint": "16.1.4",
     "textlint-rule-en-max-word-count": "2.0.1",
     "textlint-rule-preset-ja-technical-writing": "12.1.0",
     "textlint-rule-write-good": "2.0.0"
