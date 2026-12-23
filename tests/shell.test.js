@@ -161,3 +161,140 @@ describe("shell initialization", () => {
     }
   });
 });
+
+function runCommand(command, args, options = {}) {
+  const result = spawnSync(command, args, {
+    encoding: "utf8",
+    env: {
+      ...process.env,
+      GIT_CONFIG_COUNT: "2",
+      GIT_CONFIG_KEY_0: "core.hooksPath",
+      GIT_CONFIG_VALUE_0: "/dev/null",
+      GIT_CONFIG_KEY_1: "commit.gpgsign",
+      GIT_CONFIG_VALUE_1: "false",
+    },
+    ...options,
+  });
+  assert.equal(result.status, 0, result.stderr);
+  return result.stdout.trim();
+}
+
+function createWorktreeFixture() {
+  const root = mkdtempSync(path.join(os.tmpdir(), "dotfiles-worktree-"));
+  const repo = path.join(root, "ghq", "github.com", "gkzz", "vee");
+  const remote = path.join(root, "vee.git");
+  const bin = path.join(root, "bin");
+  mkdirSync(path.dirname(repo), { recursive: true });
+  mkdirSync(bin);
+  runCommand("git", ["init", "--bare", "--initial-branch=main", remote]);
+  runCommand("git", ["init", "--initial-branch=main", repo]);
+  runCommand("git", ["-C", repo, "config", "user.name", "Test User"]);
+  runCommand("git", ["-C", repo, "config", "user.email", "test@example.com"]);
+  writeFileSync(path.join(repo, "README.md"), "fixture\n");
+  runCommand("git", ["-C", repo, "add", "README.md"]);
+  runCommand("git", ["-C", repo, "commit", "-m", "initial"]);
+  runCommand("git", ["-C", repo, "remote", "add", "origin", remote]);
+  runCommand("git", ["-C", repo, "push", "origin", "main"]);
+  runCommand("git", ["-C", repo, "fetch", "origin"]);
+  runCommand("git", ["-C", repo, "remote", "set-head", "origin", "main"]);
+  const ghq = path.join(bin, "ghq");
+  writeFileSync(
+    ghq,
+    '#!/bin/sh\nprintf "%s\\n" "$GHQ_MATCHES"\n',
+    { mode: 0o755 },
+  );
+  return { root, repo, bin };
+}
+
+function invokeWorktree({ bin, matches, repo }, args = ["create", "vee"]) {
+  const aliases = path.join(path.resolve(import.meta.dirname, ".."), "bash/aliases.bash");
+  return spawnSync(
+    "/bin/bash",
+    ["--noprofile", "--norc", "-c", `. "${aliases}"; worktree "$@"; status=$?; printf 'cwd=%s\\n' "$PWD"; exit "$status"`, "worktree-test", ...args],
+    {
+      cwd: repo,
+      env: {
+        ...process.env,
+        PATH: `${bin}:${process.env.PATH}`,
+        GHQ_MATCHES: matches,
+      },
+      encoding: "utf8",
+    },
+  );
+}
+
+describe("worktree create", () => {
+  it("creates a detached sibling worktree from origin/HEAD and moves into it", () => {
+    const { root, repo, bin } = createWorktreeFixture();
+    try {
+      writeFileSync(path.join(repo, "trunk.txt"), "different commit\n");
+      runCommand("git", ["-C", repo, "checkout", "-b", "trunk"]);
+      runCommand("git", ["-C", repo, "add", "trunk.txt"]);
+      runCommand("git", ["-C", repo, "commit", "-m", "trunk commit"]);
+      runCommand("git", ["-C", repo, "push", "origin", "trunk"]);
+      runCommand("git", ["-C", repo, "fetch", "origin"]);
+      runCommand("git", ["-C", repo, "remote", "set-head", "origin", "trunk"]);
+      const result = invokeWorktree({ bin, matches: repo, repo });
+      assert.equal(result.status, 0, result.stderr);
+      const target = `${repo}-dev`;
+      assert.ok(result.stdout.includes(`cwd=${target}`));
+      assert.equal(runCommand("git", ["-C", target, "rev-parse", "--is-inside-work-tree"]), "true");
+      assert.match(runCommand("git", ["-C", target, "status", "--short", "--branch"]), /HEAD \(no branch\)/);
+      assert.equal(runCommand("git", ["-C", target, "rev-parse", "HEAD"]), runCommand("git", ["-C", repo, "rev-parse", "origin/trunk"]));
+      assert.notEqual(runCommand("git", ["-C", target, "rev-parse", "HEAD"]), runCommand("git", ["-C", repo, "rev-parse", "origin/main"]));
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it("falls back to origin/main when fetch leaves origin/HEAD unset", () => {
+    const { root, repo, bin } = createWorktreeFixture();
+    try {
+      runCommand("git", ["-C", repo, "config", "remote.origin.followRemoteHEAD", "never"]);
+      runCommand("git", ["-C", repo, "remote", "set-head", "origin", "-d"]);
+      const result = invokeWorktree({ bin, matches: repo, repo });
+      assert.equal(result.status, 0, result.stderr);
+      const target = `${repo}-dev`;
+      assert.ok(result.stdout.includes(`cwd=${target}`));
+      assert.equal(runCommand("git", ["-C", target, "rev-parse", "HEAD"]), runCommand("git", ["-C", repo, "rev-parse", "origin/main"]));
+      const originHead = spawnSync("git", ["-C", repo, "symbolic-ref", "-q", "refs/remotes/origin/HEAD"], { encoding: "utf8" });
+      assert.equal(originHead.status, 1, originHead.stderr);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it("reuses an existing worktree and moves into it", () => {
+    const { root, repo, bin } = createWorktreeFixture();
+    try {
+      const target = `${repo}-dev`;
+      runCommand("git", ["-C", repo, "worktree", "add", "--detach", target, "origin/main"]);
+      const result = invokeWorktree({ bin, matches: repo, repo });
+      assert.equal(result.status, 0, result.stderr);
+      assert.ok(result.stdout.includes(`cwd=${target}`));
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it("rejects multiple ghq matches and a non-worktree destination", () => {
+    const { root, repo, bin } = createWorktreeFixture();
+    try {
+      const ambiguous = invokeWorktree({
+        bin,
+        matches: `${repo}\n${repo}-other`,
+        repo,
+      });
+      assert.notEqual(ambiguous.status, 0);
+      assert.match(ambiguous.stderr, /Multiple repositories/);
+
+      const target = `${repo}-dev`;
+      mkdirSync(target);
+      const occupied = invokeWorktree({ bin, matches: repo, repo });
+      assert.notEqual(occupied.status, 0);
+      assert.match(occupied.stderr, /Not a worktree/);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+});
