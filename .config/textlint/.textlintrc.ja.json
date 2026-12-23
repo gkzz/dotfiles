@@ -1,5 +1,6 @@
 {
   "rules": {
+    "../.config/textlint/technical-target.cjs": { "severity": "warning" },
     "preset-ja-technical-writing": {
       "sentence-length": {
         "max": 120

@@ -15,6 +15,14 @@ import path from "node:path";
 import { describe, it } from "node:test";
 import { assertExit, repositoryRoot, run } from "./helpers/process.js";
 
+const technicalArticle = [
+  "- 模擬 Dockerをテストします。",
+  "- 実 Dockerを使います。",
+  "- 正本とします。",
+  "- 正本と照合します。",
+  "",
+].join("\n");
+
 function isolatedEnvironment(cwd, extra = {}) {
   return {
     PATH: `${cwd}${path.delimiter}${process.env.PATH}`,
@@ -157,6 +165,87 @@ describe("documentation lint integration", () => {
     assert.equal(readFileSync(included, "utf8"), `${longSentence}\n`);
   });
 
+  it("warns on the four vague technical phrases without changing the document", (t) => {
+    const { cwd, skill, included } = createCallerProject(
+      t,
+      "technical target",
+      "A short sentence is clear.\n",
+    );
+    writeFileSync(included, technicalArticle);
+    const [result] = lintWithSkill(cwd, skill, "ja", 0, "./keep article.md");
+    const hints = [/何を何に置き換え/, /Docker で何を実行/, /編集先.*パス/, /比較対象.*パス/];
+    assert.equal(result.messages.length, hints.length);
+    for (const [index, warning] of result.messages.entries()) {
+      assert.equal(warning.ruleId, "../.config/textlint/technical-target.cjs");
+      assert.equal(warning.severity, 1);
+      assert.equal(warning.line, index + 1);
+      assert.equal(warning.column, 3);
+      assert.match(warning.message, hints[index]);
+      assert.equal(warning.fix, undefined);
+    }
+    const [english] = lintWithSkill(cwd, skill, "en", 0, "./keep article.md");
+    assert.deepEqual(english.messages, []);
+
+    const fix = run(
+      process.execPath,
+      [
+        path.join(repositoryRoot, "node_modules/textlint/bin/textlint.js"),
+        "--rules-base-directory",
+        path.join(repositoryRoot, "node_modules"),
+        "--config",
+        path.join(repositoryRoot, ".config/textlint/.textlintrc.ja.json"),
+        "--format",
+        "json",
+        "--fix",
+        "./keep article.md",
+      ],
+      { cwd, env: isolatedEnvironment(cwd) },
+    );
+    assert.ifError(fix.error);
+    assertExit(fix, 0, "technical phrase fixes");
+    assert.equal(readFileSync(included, "utf8"), technicalArticle);
+  });
+
+  it("does not warn on specific wording, natural uses, or code", (t) => {
+    const { cwd, skill, included } = createCallerProject(
+      t,
+      "technical target negative",
+      "A short sentence is clear.\n",
+    );
+    writeFileSync(
+      included,
+      [
+        "`docker` コマンドをテスト用スクリプトに置き換えます。",
+        "Docker コンテナで Secretlint を実行します。",
+        "承認ルールを変更するときは、`.config/codex/shared.rules` を編集してください。",
+        "更新時は、配布用のコピーと renodash の `examples/skills` にある対応ファイルを比較します。",
+        "契約書の正本を保管します。",
+        "模擬試験を受けます。",
+        "foo_正本と照合_bar は識別子です。",
+        "",
+        "`模擬 Docker / 実 Docker / 正本とします / 正本と照合`",
+        "",
+        "     const 模擬Docker = \"正本とします\";",
+        "",
+        "```js",
+        "const simulatedDocker = \"正本と照合\";",
+        "```",
+        "",
+      ].join("\n"),
+    );
+    const findings = lintWithSkill(cwd, skill, "ja", 0, "./keep article.md");
+    assert.equal(
+      findings.flatMap((entry) => entry.messages).filter((message) =>
+        String(message.ruleId).includes("technical-target")
+      ).length,
+      0,
+    );
+
+    writeFileSync(included, "A short sentence is clear.\n");
+    const english = lintWithSkill(cwd, skill, "en", 0, "./keep article.md");
+    assert.deepEqual(english[0].messages, []);
+  });
+
   it("isolates the selected rules from caller module paths and credentials", (t) => {
     const { cwd, skill, included } = createCallerProject(
       t,
@@ -283,7 +372,11 @@ describe("documentation lint integration", () => {
       mkdirSync(path.dirname(file), { recursive: true });
       writeFileSync(file, "テストです。\n");
     }
-    for (const name of [".textlintrc.ja.json", ".textlintignore"]) {
+    for (const name of [
+      ".textlintrc.ja.json",
+      ".textlintignore",
+      "technical-target.cjs",
+    ]) {
       const relative = path.join(".config/textlint", name);
       mkdirSync(path.dirname(path.join(cwd, relative)), { recursive: true });
       writeFileSync(
@@ -341,16 +434,17 @@ it("matches local findings in the isolated container", {
   const dockerLint = (lang, ...files) =>
     run("/bin/bash", ["-p", path.join(skill, "scripts/lint-docker.sh"), lang, ...files], { cwd });
 
-  for (const [lang, article] of [
+  for (const [lang, article, expected = 1] of [
     ["ja", "作業を行う。\n"],
     ["en", "In order to improve writing, use clear words.\n"],
+    ["ja", technicalArticle, 0],
   ]) {
     writeFileSync(included, article);
     const files = ["./keep article.md", "./skip.md"];
-    const [local] = lintWithSkill(cwd, skill, lang, 1, ...files);
+    const [local] = lintWithSkill(cwd, skill, lang, expected, ...files);
     const result = dockerLint(lang, ...files);
     assert.ifError(result.error);
-    assertExit(result, 1, lang);
+    assertExit(result, expected, lang);
     assert.deepEqual(JSON.parse(result.stdout), [
       { filePath: "/work/keep article.md", messages: local.messages },
     ]);
