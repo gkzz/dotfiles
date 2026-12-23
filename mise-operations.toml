@@ -16,7 +16,7 @@ run = 'MISE_CONFIG_FILE="$DOTFILES/mise.toml" mise bootstrap --dry-run ${MISE_BO
 
 [tasks."dotfiles:install:apply"]
 description = "Apply dotfiles install"
-run = 'MISE_CONFIG_FILE="$DOTFILES/mise.toml" mise bootstrap --yes ${MISE_BOOTSTRAP_ARGS:-}'
+run = ['bash setup/check-checkout.sh install', 'MISE_CONFIG_FILE="$DOTFILES/mise.toml" mise bootstrap --yes ${MISE_BOOTSTRAP_ARGS:-}']
 
 [tasks."dotfiles:uninstall"]
 description = "dry-run managed dotfile removal"
@@ -24,7 +24,7 @@ run = 'MISE_CONFIG_FILE="$DOTFILES/mise.toml" mise bootstrap dotfiles unapply --
 
 [tasks."dotfiles:uninstall:apply"]
 description = "Remove managed dotfiles"
-run = 'MISE_CONFIG_FILE="$DOTFILES/mise.toml" mise bootstrap dotfiles unapply --yes'
+run = ['bash setup/check-checkout.sh uninstall', 'MISE_CONFIG_FILE="$DOTFILES/mise.toml" mise bootstrap dotfiles unapply --yes']
 
 [tasks."dotfiles:verify"]
 description = "Verify the installed lifecycle state"

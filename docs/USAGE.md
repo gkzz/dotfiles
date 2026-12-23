@@ -25,6 +25,41 @@ macOS の標準シェルが zsh でも make の各コマンドは実行できま
 
 Homebrew のインストール時に OS や権限の確認を求められる場合があります。
 
+## Development
+
+`~/.dotfiles` が指すディレクトリでは、ブランチを切り替えるだけでも Bash、Git、mise、スキルの設定が変わります。
+日常用のディレクトリは main に保ち、開発用の worktree を別に用意します。
+
+```bash
+git worktree list
+ls -ld ~/.dotfiles
+# 開発用のディレクトリがない場合だけ、日常用のルートから作成
+git worktree add -b chore/dotfiles-worktree ../dotfiles-dev main
+cd ../dotfiles-dev
+git status -sb
+```
+
+次回からは開発用のディレクトリへ移動し、そこで Codex を起動します。
+日常用に戻るときは `cd -P ~/.dotfiles` で移動できます。作業途中の変更は開発用に残ります。
+
+開発用では日常の HOME に設定を適用したり、解除したりしません。
+レビュー後に日常用の main を更新し、必要に応じて[適用と状態確認](#apply-and-verify)を行います。
+更新時点でリンク先の内容が変わるため、更新前に差分を確認してください。
+
+`make install-apply` と `make uninstall-apply` は、既存の `~/.dotfiles` が実行元を指すリンクでなければ停止します。
+停止したらリンクを削除せず、参照先と作業場所を確認してください。
+`~/.dotfiles` がない場合、`make install-apply` は Bash、Git、mise、スキルの配布先に残ったシンボリックリンクを確認します。
+別の場所を指すリンクやリンク切れがあれば、該当するパスを表示して停止します。
+リンクが残っていない場合や、残ったリンクがすべて実行元の対応するファイルやディレクトリを指す場合は、適用に進みます。
+`make uninstall-apply` は日常用の参照先を確認できないため停止します。
+リンクだけが消えた場合は、日常用のディレクトリを確認し、リンクを復元してから `make uninstall` で解除対象を確認してください。
+`mise bootstrap` を直接実行すると、この確認を通りません。
+
+worktree 間では Git の設定や認証環境を共有します。
+worktree 自体はファイルへのアクセスやコマンドの実行を制限しません。必要に応じて sandbox で権限を制限してください。
+フックの参照先は `git config --show-origin --get-all core.hooksPath` で確認できます。
+`~/.gitconfig.local` で上書きしている場合は、最後の値が有効です。
+
 ## Migration
 
 既存の設定やリンクを確認してから適用します。
