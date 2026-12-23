@@ -7,3 +7,4 @@
 !.config/textlint/
 .config/textlint/*
 !.config/textlint/.textlintrc.*.json
+!.config/textlint/technical-target.cjs

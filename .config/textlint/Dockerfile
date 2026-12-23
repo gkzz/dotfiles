@@ -4,6 +4,7 @@ COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 RUN npm install --global --ignore-scripts pnpm@12.24.0 \
  && pnpm install --frozen-lockfile --ignore-scripts
 COPY .config/textlint/.textlintrc.*.json ./
+COPY .config/textlint/technical-target.cjs ./.config/textlint/
 WORKDIR /work
 USER node
 # Docker can inject proxy credentials even when networking is disabled.

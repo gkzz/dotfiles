@@ -25,6 +25,8 @@
 
 ## renodash Skill Distribution
 
-renodash の [examples/skills](https://github.com/gkzz/renodash/tree/main/examples/skills) を正本とし、dotfiles で `renodash-dashboard` と `renodash-weekly-review` の配布用コピーを管理します。参照したコミットは各スキルに記録します。更新時は正本と照合します。各スキルが使うオプションを、mise で固定した CLI がサポートしていることも確認します。
+renodash の [examples/skills](https://github.com/gkzz/renodash/tree/main/examples/skills) を正本とし、dotfiles では `renodash-dashboard` と `renodash-weekly-review` の配布用コピーを管理します。参照したコミットは各スキルに記録します。
+
+更新時は、配布用のコピーと renodash の `examples/skills` にある対応ファイルを比較します。各スキルが使うオプションを、mise で固定した CLI がサポートしていることも確認します。
 
 mise は各コピーを `~/.agents/skills/<name>` にリンクします。スキルの利用には renodash CLI と認証済みの `gh` が必要です。
