@@ -19,13 +19,30 @@ peco-cd() {
 
 alias ghql='peco-cd'
 
+_dotfiles_registered_worktree() {
+    local repo=$1 target=$2 common admin registered
+    [[ ! -L $target && -f $target/.git && ! -L $target/.git ]] || return 1
+    common="$(git -C "$repo" rev-parse --path-format=absolute --git-common-dir)" || return 1
+    admin="$(git -C "$target" rev-parse --absolute-git-dir)" || return 1
+    [[ ${admin%/*} -ef $common/worktrees &&
+       $common -ef "$(git -C "$target" rev-parse --path-format=absolute --git-common-dir)" &&
+       $target -ef "$(git -C "$target" rev-parse --show-toplevel)" ]] || return 1
+
+    # A copied .git file still points to the original worktree's index.
+    # Check the reverse link in worktrees/<id>/gitdir, including relative paths.
+    [[ -f $admin/gitdir ]] || return 1
+    registered="$(<"$admin/gitdir")" || return 1
+    [[ $registered == /* ]] || registered="$admin/$registered"
+    [[ ${registered##*/} == .git && ${registered%/*} -ef $target ]]
+}
+
 worktree() {
     if [[ $# != 2 || $1 != create || -z $2 ]]; then
         echo 'Usage: worktree create <repo|owner/repo>' >&2
         return 2
     fi
 
-    local repo target common base
+    local repo target base
     repo="$(ghq list --exact --full-path -- "$2")" || return 1
     if [[ -z $repo ]]; then
         echo "Repository not found: $2" >&2
@@ -37,10 +54,7 @@ worktree() {
 
     target="${repo}-dev"
     if [[ -e $target || -L $target ]]; then
-        common="$(git -C "$repo" rev-parse --path-format=absolute --git-common-dir)" || return 1
-        if [[ -L $target || ! -f $target/.git ||
-              ! $target -ef "$(git -C "$target" rev-parse --show-toplevel)" ||
-              ! $common -ef "$(git -C "$target" rev-parse --path-format=absolute --git-common-dir)" ]]; then
+        if ! _dotfiles_registered_worktree "$repo" "$target"; then
             echo "Not a worktree of $repo: $target" >&2
             return 1
         fi

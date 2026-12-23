@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import {
   mkdirSync,
+  cpSync,
+  copyFileSync,
   mkdtempSync,
   readFileSync,
   rmSync,
@@ -184,6 +186,7 @@ function createWorktreeFixture() {
   const repo = path.join(root, "ghq", "github.com", "gkzz", "vee");
   const remote = path.join(root, "vee.git");
   const bin = path.join(root, "bin");
+  const ghqArgsFile = path.join(root, "ghq-args");
   mkdirSync(path.dirname(repo), { recursive: true });
   mkdirSync(bin);
   runCommand("git", ["init", "--bare", "--initial-branch=main", remote]);
@@ -200,13 +203,13 @@ function createWorktreeFixture() {
   const ghq = path.join(bin, "ghq");
   writeFileSync(
     ghq,
-    '#!/bin/sh\nprintf "%s\\n" "$GHQ_MATCHES"\n',
+    '#!/bin/sh\nif [ -n "$GHQ_ARGS_FILE" ]; then printf "%s\\0" "$@" > "$GHQ_ARGS_FILE"; fi\nprintf "%s\\n" "$GHQ_MATCHES"\n',
     { mode: 0o755 },
   );
-  return { root, repo, bin };
+  return { root, repo, bin, ghqArgsFile };
 }
 
-function invokeWorktree({ bin, matches, repo }, args = ["create", "vee"]) {
+function invokeWorktree({ bin, matches, repo, ghqArgsFile }, args = ["create", "vee"]) {
   const aliases = path.join(path.resolve(import.meta.dirname, ".."), "bash/aliases.bash");
   return spawnSync(
     "/bin/bash",
@@ -217,6 +220,7 @@ function invokeWorktree({ bin, matches, repo }, args = ["create", "vee"]) {
         ...process.env,
         PATH: `${bin}:${process.env.PATH}`,
         GHQ_MATCHES: matches,
+        GHQ_ARGS_FILE: ghqArgsFile,
       },
       encoding: "utf8",
     },
@@ -272,6 +276,93 @@ describe("worktree create", () => {
       const result = invokeWorktree({ bin, matches: repo, repo });
       assert.equal(result.status, 0, result.stderr);
       assert.ok(result.stdout.includes(`cwd=${target}`));
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it("reuses a worktree without fetching and preserves branch and file states", () => {
+    const { root, repo, bin, ghqArgsFile } = createWorktreeFixture();
+    try {
+      const target = `${repo}-dev`;
+      runCommand("git", ["-C", repo, "worktree", "add", "-b", "feature/preserve", target, "origin/main"]);
+      runCommand("git", ["-C", repo, "remote", "set-url", "origin", path.join(root, "missing-remote.git")]);
+      writeFileSync(path.join(target, "README.md"), "staged version\n");
+      runCommand("git", ["-C", target, "add", "README.md"]);
+      writeFileSync(path.join(target, "README.md"), "unstaged version\n");
+      writeFileSync(path.join(target, "untracked.txt"), "untracked version\n");
+
+      const result = invokeWorktree({ bin, matches: repo, repo, ghqArgsFile });
+      assert.equal(result.status, 0, result.stderr);
+      assert.ok(result.stdout.includes(`cwd=${target}`));
+      assert.equal(runCommand("git", ["-C", target, "branch", "--show-current"]), "feature/preserve");
+      assert.equal(runCommand("git", ["-C", target, "show", ":README.md"]), "staged version");
+      assert.equal(readFileSync(path.join(target, "README.md"), "utf8"), "unstaged version\n");
+      assert.equal(readFileSync(path.join(target, "untracked.txt"), "utf8"), "untracked version\n");
+      assert.deepEqual(
+        runCommand("git", ["-C", target, "status", "--porcelain"]).split("\n").sort(),
+        ["MM README.md", "?? untracked.txt"].sort(),
+      );
+      assert.deepEqual(readFileSync(ghqArgsFile, "utf8").split("\0").filter(Boolean), [
+        "list", "--exact", "--full-path", "--", "vee",
+      ]);
+
+      const ownerRepo = invokeWorktree({ bin, matches: repo, repo, ghqArgsFile }, ["create", "gkzz/vee"]);
+      assert.equal(ownerRepo.status, 0, ownerRepo.stderr);
+      assert.ok(ownerRepo.stdout.includes(`cwd=${target}`));
+      assert.deepEqual(readFileSync(ghqArgsFile, "utf8").split("\0").filter(Boolean), [
+        "list", "--exact", "--full-path", "--", "gkzz/vee",
+      ]);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it("rejects a copied registered worktree and keeps the current directory", () => {
+    const { root, repo, bin } = createWorktreeFixture();
+    try {
+      const target = `${repo}-dev`;
+      const registered = path.join(root, "registered");
+      runCommand("git", ["-C", repo, "worktree", "add", "--detach", registered, "origin/main"]);
+      cpSync(registered, target, { recursive: true });
+
+      const result = invokeWorktree({ bin, matches: repo, repo });
+      assert.notEqual(result.status, 0);
+      assert.match(result.stderr, /Not a worktree/);
+      assert.equal(result.stdout.trim(), `cwd=${repo}`);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it("rejects a .git file pointing directly to the main repository and keeps the current directory", () => {
+    const { root, repo, bin } = createWorktreeFixture();
+    try {
+      const target = `${repo}-dev`;
+      mkdirSync(target);
+      writeFileSync(path.join(target, ".git"), `gitdir: ${repo}/.git\n`);
+      const result = invokeWorktree({ bin, matches: repo, repo });
+      assert.notEqual(result.status, 0);
+      assert.match(result.stderr, /Not a worktree/);
+      assert.equal(result.stdout.trim(), `cwd=${repo}`);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it("rejects a registered target whose .git file points at another worktree", () => {
+    const { root, repo, bin } = createWorktreeFixture();
+    try {
+      const target = `${repo}-dev`;
+      const other = path.join(root, "other-worktree");
+      runCommand("git", ["-C", repo, "worktree", "add", "--detach", target, "origin/main"]);
+      runCommand("git", ["-C", repo, "worktree", "add", "--detach", other, "origin/main"]);
+      copyFileSync(path.join(other, ".git"), path.join(target, ".git"));
+
+      const result = invokeWorktree({ bin, matches: repo, repo });
+      assert.notEqual(result.status, 0);
+      assert.match(result.stderr, /Not a worktree/);
+      assert.equal(result.stdout.trim(), `cwd=${repo}`);
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
