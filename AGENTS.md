@@ -22,6 +22,7 @@ worktree だけでは実行環境を隔離できません。
 | `make ci`、`make lint`、`make test` などの検証コマンド | `make docs-lint` などの個別ターゲットも含め、sandbox 内で実行します。 |
 | `make install`、`make uninstall` | 引数や環境変数も含めて dry-run であることを確認し、sandbox 内でのみ実行します。 |
 | `make setup` | 通常の開発では実行しません。 |
-| `make install-apply`、`make uninstall-apply` | 日常用の HOME に対して実行しません。 |
+| `make install-apply`、`make uninstall-apply` | 通常の開発では実行しません。適用・解除の検証には、ホストから隔離した使い捨ての環境だけを使います。 |
 
+ホスト上で `HOME` だけを変更しても、設定の適用・解除に伴う環境変更は隔離できません。
 `mise bootstrap` を直接実行して、適用・解除時の作業場所の確認を省略しないでください。
