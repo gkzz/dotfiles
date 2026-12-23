@@ -20,7 +20,7 @@ peco-cd() {
 alias ghql='peco-cd'
 
 # Resolve once so a later cd cannot change which executable we use.
-_dotfiles_worktree_bin="$(CDPATH= cd -P -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)/bin/worktree"
+_dotfiles_worktree_bin="$(CDPATH='' cd -P -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)/bin/worktree"
 
 worktree() {
     local target
