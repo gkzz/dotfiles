@@ -1,0 +1,136 @@
+#!/usr/bin/env bash
+set -eu
+
+usage() {
+    printf '%s\n' 'Usage: worktree create|path <repo|owner/repo|.> [task]' \
+        '       worktree list <repo|owner/repo|.>' >&2
+    exit 2
+}
+
+fail() {
+    printf '%s\n' "$1" >&2
+    exit 1
+}
+
+registered_worktree() {
+    local repo=$1 target=$2 common admin registered
+    [[ ! -L $target && -f $target/.git && ! -L $target/.git ]] || return 1
+    common="$(git -C "$repo" rev-parse --path-format=absolute --git-common-dir)" || return 1
+    admin="$(git -C "$target" rev-parse --absolute-git-dir)" || return 1
+    [[ ${admin%/*} -ef $common/worktrees &&
+       $common -ef "$(git -C "$target" rev-parse --path-format=absolute --git-common-dir)" &&
+       $target -ef "$(git -C "$target" rev-parse --show-toplevel)" ]] || return 1
+
+    # A copied .git file still points to the original worktree's index.
+    # Check the reverse link in worktrees/<id>/gitdir, including relative paths.
+    [[ -f $admin/gitdir ]] || return 1
+    registered="$(<"$admin/gitdir")" || return 1
+    [[ $registered == /* ]] || registered="$admin/$registered"
+    [[ ${registered##*/} == .git && ${registered%/*} -ef $target ]]
+}
+
+resolve_repo() {
+    local match=. first main
+    if [[ $1 != . ]]; then
+        match="$(ghq list --exact --full-path -- "$1")" || return 1
+        [[ -n $match ]] || fail "Repository not found: $1"
+        [[ $match != *$'\n'* ]] || fail "Multiple repositories found. Specify owner/repo:
+$match"
+        [[ $match == /* && $match -ef "$(git -C "$match" rev-parse --show-toplevel)" ]] ||
+            fail "Invalid repository: $match"
+    fi
+
+    # ghq can return a linked checkout too. Git lists the main worktree first.
+    IFS= read -r -d '' first < <(git -C "$match" worktree list --porcelain -z) ||
+        fail "Cannot resolve main worktree: $match"
+    main=${first#worktree }
+    [[ $main == /* && $main != *$'\n'* && $main -ef "$(git -C "$main" rev-parse --show-toplevel)" ]] ||
+        fail "Invalid main worktree: $main"
+    printf '%s\n' "$main"
+}
+
+valid_task() {
+    local LC_ALL=C
+    [[ $1 =~ ^[a-zA-Z0-9_][a-zA-Z0-9_-]*$ && $1 != [dD][eE][vV] ]]
+}
+
+create_worktree() {
+    local base
+    if [[ -n $branch ]] && git -C "$repo" show-ref --verify --quiet "refs/heads/$branch"; then
+        fail "Branch already exists without the expected worktree: $branch"
+    fi
+    git -C "$repo" fetch origin
+    base="$(git -C "$repo" symbolic-ref -q refs/remotes/origin/HEAD)" || base=refs/remotes/origin/main
+    # A failed post-checkout hook can leave a registered worktree and index.
+    mkdir -- "$incomplete"
+    creating=true
+    if [[ -n $branch ]]; then
+        git -C "$repo" worktree add --no-track -b "$branch" "$target" "$base"
+    else
+        git -C "$repo" worktree add --detach "$target" "$base"
+    fi
+}
+
+if (( $# < 2 || $# > 3 )) || [[ -z $2 ]]; then
+    usage
+fi
+case $1 in
+    create|path) ;;
+    list) [[ $# == 2 ]] || usage ;;
+    *) usage ;;
+esac
+
+suffix=dev
+branch=
+if [[ $# == 3 ]]; then
+    valid_task "$3" || fail "Invalid task (dev is reserved): $3"
+    suffix=$3
+    branch="task/$3"
+fi
+
+# Git directory overrides can redirect operations away from the selected repo.
+if [[ -n ${GIT_DIR-}${GIT_WORK_TREE-}${GIT_COMMON_DIR-}${GIT_INDEX_FILE-} ]]; then
+    fail "Unset Git directory and index overrides before running worktree"
+fi
+repo="$(resolve_repo "$2")"
+if [[ $1 == list ]]; then
+    exec git -C "$repo" worktree list
+fi
+
+release_lock() {
+    if [[ $creating == true && -d $incomplete ]]; then
+        printf 'Incomplete checkout: inspect %s before removing %s\n' "$target" "$incomplete" >&2
+    fi
+    rmdir -- "$lock"
+}
+
+target="$repo-$suffix"
+common="$(git -C "$repo" rev-parse --path-format=absolute --git-common-dir)"
+creating=false
+lock="$common/worktree-$suffix.lock"
+incomplete="$common/worktree-$suffix.incomplete"
+if [[ $1 == create ]]; then
+    mkdir -- "$lock" 2>/dev/null || fail "Cannot acquire worktree lock: $lock"
+    trap release_lock EXIT
+elif [[ -e $lock ]]; then
+    fail "Worktree locked: $lock"
+fi
+
+if [[ -e $incomplete || -L $incomplete ]]; then
+    fail "Incomplete checkout: inspect $target before removing $incomplete"
+fi
+
+if [[ $1 == create && ! -e $target && ! -L $target ]]; then
+    create_worktree >&2
+fi
+
+registered_worktree "$repo" "$target" || fail "Not a worktree of $repo: $target"
+if [[ -n $branch && $(git -C "$target" symbolic-ref -q HEAD) != "refs/heads/$branch" ]]; then
+    fail "Expected branch $branch in $target"
+fi
+index="$(git -C "$target" rev-parse --path-format=absolute --git-path index)"
+[[ -f $index ]] || fail "Missing worktree index: inspect $target"
+if [[ $creating == true ]]; then
+    rmdir -- "$incomplete"
+fi
+printf '%s\n' "$target"

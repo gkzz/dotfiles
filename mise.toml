@@ -42,6 +42,7 @@ direnv = "2.38.2"
 "~/.codex/config.toml/defaults" = { source = ".config/codex/defaults.toml", merge = "missing", permissions = "0600" }
 "~/.codex/rules/shared.rules" = { source = ".config/codex/shared.rules", mode = "copy", permissions = "0600" }
 "~/.dotfiles" = { source = ".", mode = "symlink" }
+"~/.local/bin/worktree" = { source = "bin/worktree", mode = "symlink" }
 "~/.bashrc" = { source = ".bashrc", mode = "symlink" }
 "~/.bash_profile" = { source = ".bash_profile", mode = "symlink" }
 "~/.gitconfig" = { source = ".gitconfig", mode = "symlink" }
