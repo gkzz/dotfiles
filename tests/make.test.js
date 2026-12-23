@@ -14,6 +14,12 @@ import path from "node:path";
 import { test } from "node:test";
 import { run, assertExit, repositoryRoot } from "./helpers/process.js";
 
+function managedSymlinks() {
+  const config = readFileSync(path.join(repositoryRoot, "mise.toml"), "utf8");
+  return [...config.matchAll(/^"(~\/[^"]+)" = \{ source = "([^"]+)", mode = "symlink" \}$/gm)]
+    .map(([, destination, source]) => ({ destination, source }));
+}
+
 test("make finds mise using its configured PATH, including paths with spaces", () => {
   const root = mkdtempSync(path.join(os.tmpdir(), "dotfiles-make-"));
   try {
@@ -61,6 +67,32 @@ test("install requires an absent or matching ~/.dotfiles link", (t) => {
   assertExit(check(link), 1, "unmanaged directory");
 });
 
+test("install rejects a conflicting link for every mise-managed symlink", (t) => {
+  const entries = managedSymlinks();
+  assert.ok(entries.some(({ destination }) => destination === "~/.bashrc"));
+  for (const { destination, source } of entries) {
+    const home = mkdtempSync(path.join(os.tmpdir(), "managed link "));
+    t.after(() => rmSync(home, { recursive: true, force: true }));
+    const managed = path.join(home, destination.slice(2));
+    const sourcePath = path.join(repositoryRoot, source);
+    const wrong = path.join(home, "different checkout");
+    mkdirSync(path.dirname(managed), { recursive: true });
+    symlinkSync(wrong, managed);
+
+    const check = () =>
+      run("bash", ["setup/check-checkout.sh", "install"], {
+        env: { HOME: home, DOTFILES: repositoryRoot },
+      });
+    assertExit(check(), 1, "broken link: " + destination);
+    mkdirSync(wrong);
+    assertExit(check(), 1, "other checkout: " + destination);
+
+    rmSync(managed);
+    symlinkSync(sourcePath, managed);
+    assertExit(check(), 0, destination);
+  }
+});
+
 for (const [target, expected] of [
   ["install-apply", "--yes"],
   ["uninstall-apply", "dotfiles unapply --yes"],
@@ -105,9 +137,18 @@ for (const [target, expected] of [
     if (target === "uninstall-apply") {
       expectBlocked();
     } else {
+      const bashrc = path.join(home, ".bashrc");
+      writeFileSync(bashrc, "# existing shell config");
       assertExit(invoke(), 0, "first install");
       assert.equal(readFileSync(log, "utf8").trim(), expected);
       rmSync(log);
+      rmSync(bashrc);
+      const other = path.join(root, "different checkout");
+      mkdirSync(other);
+      writeFileSync(path.join(other, ".bashrc"), "");
+      symlinkSync(path.join(other, ".bashrc"), bashrc);
+      expectBlocked();
+      rmSync(bashrc);
     }
 
     symlinkSync(home, link);
