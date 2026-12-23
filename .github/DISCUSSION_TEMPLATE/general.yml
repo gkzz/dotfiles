@@ -1,0 +1,12 @@
+title: "Research: "
+body:
+  - type: textarea
+    id: general
+    attributes:
+      label: 調査したい問い
+      description: >-
+        背景、確認できた事実、未確認の仮説を分けて書きます。設定例やログから個人情報と認証情報を除いてください。
+        [投稿ガイド](https://github.com/gkzz/dotfiles/blob/main/docs/discussions.md)
+      placeholder: どの環境で何を確認し、何が分かれば判断できますか？
+    validations:
+      required: true

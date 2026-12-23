@@ -1,0 +1,13 @@
+title: "Proposal: "
+body:
+  - type: textarea
+    id: architecture
+    attributes:
+      label: 設計案
+      description: >-
+        制約と選択肢を挙げ、影響範囲、運用コスト、元に戻す方法を比較します。
+        設定例やログから個人情報と認証情報を除いてください。
+        [投稿ガイド](https://github.com/gkzz/dotfiles/blob/main/docs/discussions.md)
+      placeholder: どの構成を推奨しますか？ その理由は何ですか？
+    validations:
+      required: true
