@@ -54,6 +54,9 @@ test("apply requires an absent or matching ~/.dotfiles link", (t) => {
   rmSync(active, { recursive: true });
   assertExit(check(home), 1, "broken link");
   rmSync(link);
+  writeFileSync(link, "unmanaged");
+  assertExit(check(home), 1, "unmanaged regular file");
+  rmSync(link);
   mkdirSync(link);
   assertExit(check(link), 1, "unmanaged directory");
 });
