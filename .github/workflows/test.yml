@@ -155,17 +155,26 @@ jobs:
         with:
           cache-installs: "false"
 
-      # Keep the CLI and the composite action on the same vee commit.
-      - name: Install vee
-        env:
-          GOBIN: ${{ runner.temp }}
+      - name: Prepare Go for vee
         run: |
           mise install --locked go
-          mise exec go -- go install github.com/gkzz/vee/cmd/vee@fb7b28722ec42133cbeb3c30e2ac52f9e8fd14e6
+          go_bin=$(mise which go)
+          dirname "$go_bin" >> "$GITHUB_PATH"
 
       - name: Compare dependency declarations and replay the report
+        id: vee
         uses: gkzz/vee/.github/actions/vee-diff@main
-        with:
-          base-sha: ${{ github.event.pull_request.base.sha }}
-          head-sha: ${{ github.event.pull_request.head.sha }}
-          vee-path: ${{ runner.temp }}/vee
+
+      - name: Summarize vee trial
+        if: ${{ !cancelled() }}
+        env:
+          OUTCOME: ${{ steps.vee.outcome }}
+          DIFF_STATUS: ${{ steps.vee.outputs.diff-status || 'skipped' }}
+          SHOW_STATUS: ${{ steps.vee.outputs.show-status || 'skipped' }}
+        run: |
+          {
+            echo '### vee trial'
+            echo "- Action: $OUTCOME"
+            echo "- diff: $DIFF_STATUS"
+            echo "- show: $SHOW_STATUS"
+          } >> "$GITHUB_STEP_SUMMARY"
