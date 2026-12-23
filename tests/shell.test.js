@@ -7,6 +7,7 @@ import {
   copyFileSync,
   mkdtempSync,
   readFileSync,
+  rmdirSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
@@ -453,6 +454,37 @@ describe("task worktrees", () => {
       assert.ok(existsSync(path.join(target, ".git")));
     }
     assert.equal(existsSync(index), false);
+  });
+
+  it("requires manual marker removal after a branch conflict prevents checkout", (t) => {
+    const fixture = taskFixture(t);
+    const git = (...args) => runCommand("git", ["-C", fixture.repo, ...args]);
+    const marker = path.join(fixture.repo, ".git", "worktree-issue-123.incomplete");
+    const target = `${fixture.repo}-issue-123`;
+    const create = () => invokeWorktreeCli(fixture, ["create", ".", "issue-123"]);
+
+    git("branch", "task");
+    const before = git("worktree", "list", "--porcelain");
+    const failed = create();
+    assert.notEqual(failed.status, 0);
+    assert.equal(failed.stdout, "");
+    assert.ok(failed.stderr.includes(marker));
+    assert.ok(existsSync(marker));
+    assert.ok(!existsSync(target));
+    assert.equal(git("worktree", "list", "--porcelain"), before);
+    assert.equal(git("branch", "--list", "task/issue-123"), "");
+
+    git("branch", "-m", "task", "old-task");
+    const blocked = create();
+    assert.notEqual(blocked.status, 0);
+    assert.ok(blocked.stderr.includes(marker));
+    assert.ok(!existsSync(target));
+
+    rmdirSync(marker);
+    const retried = create();
+    assert.equal(retried.status, 0, retried.stderr);
+    assert.equal(retried.stdout, `${target}\n`);
+    assert.ok(!existsSync(marker));
   });
 
   it("rejects failed post-checkout worktrees on first create, retry, and path while preserving hook changes", (t) => {
