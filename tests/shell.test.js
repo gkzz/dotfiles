@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import {
+  existsSync,
   mkdirSync,
   cpSync,
   copyFileSync,
@@ -209,22 +210,35 @@ function createWorktreeFixture() {
   return { root, repo, bin, ghqArgsFile };
 }
 
-function invokeWorktree({ bin, matches, repo, ghqArgsFile }, args = ["create", "vee"]) {
-  const aliases = path.join(path.resolve(import.meta.dirname, ".."), "bash/aliases.bash");
+function worktreeEnvironment({ bin, repo, matches = repo, ghqArgsFile }) {
+  return {
+    ...process.env,
+    PATH: `${bin}:${process.env.PATH}`,
+    GHQ_MATCHES: matches,
+    GHQ_ARGS_FILE: ghqArgsFile,
+  };
+}
+
+function invokeWorktree(fixture, args = ["create", "vee"]) {
+  const aliases = path.join(repo, "bash/aliases.bash");
   return spawnSync(
     "/bin/bash",
     ["--noprofile", "--norc", "-c", `. "${aliases}"; worktree "$@"; status=$?; printf 'cwd=%s\\n' "$PWD"; exit "$status"`, "worktree-test", ...args],
     {
-      cwd: repo,
-      env: {
-        ...process.env,
-        PATH: `${bin}:${process.env.PATH}`,
-        GHQ_MATCHES: matches,
-        GHQ_ARGS_FILE: ghqArgsFile,
-      },
+      cwd: fixture.repo,
+      env: worktreeEnvironment(fixture),
       encoding: "utf8",
     },
   );
+}
+
+function invokeWorktreeCli(fixture, args, cwd = fixture.repo) {
+  const script = path.join(repo, "bin/worktree");
+  return spawnSync(script, args, {
+    cwd,
+    env: worktreeEnvironment(fixture),
+    encoding: "utf8",
+  });
 }
 
 describe("worktree create", () => {
@@ -387,5 +401,193 @@ describe("worktree create", () => {
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
+  });
+});
+
+describe("task worktrees", () => {
+  function taskFixture(t) {
+    const fixture = createWorktreeFixture();
+    t.after(() => rmSync(fixture.root, { recursive: true, force: true }));
+    return fixture;
+  }
+
+  it("does not create a missing worktree during path lookup", (t) => {
+    const fixture = taskFixture(t);
+    const result = invokeWorktreeCli(fixture, ["path", ".", "issue_1"]);
+    assert.notEqual(result.status, 0);
+    assert.equal(result.stdout, "");
+    assert.notEqual(result.stderr, "");
+    assert.ok(!existsSync(`${fixture.repo}-issue_1`));
+    assert.ok(!existsSync(fixture.ghqArgsFile));
+  });
+
+  it("resolves a linked ghq match and dot to the main repository's task sibling", (t) => {
+    const fixture = taskFixture(t);
+    const linked = path.join(fixture.root, "vee-one");
+    runCommand("git", ["-C", fixture.repo, "worktree", "add", "--detach", linked, "origin/main"]);
+    const linkedFixture = { ...fixture, matches: linked };
+
+    const created = invokeWorktreeCli(linkedFixture, ["create", "vee-one", "two"]);
+    assert.equal(created.status, 0, created.stderr);
+    assert.equal(created.stdout, `${fixture.repo}-two\n`);
+    assert.ok(existsSync(`${fixture.repo}-two/.git`));
+    assert.ok(!existsSync(`${linked}-two`));
+
+    const fromDot = invokeWorktreeCli(linkedFixture, ["path", ".", "two"], linked);
+    assert.equal(fromDot.status, 0, fromDot.stderr);
+    assert.equal(fromDot.stdout, `${fixture.repo}-two\n`);
+  });
+
+  it("rejects no-checkout worktrees without an index for create and path", (t) => {
+    const fixture = taskFixture(t);
+    const target = `${fixture.repo}-issue_1`;
+    runCommand("git", ["-C", fixture.repo, "worktree", "add", "--no-checkout", "-b", "task/issue_1", target, "origin/main"]);
+    const index = runCommand("git", ["-C", target, "rev-parse", "--path-format=absolute", "--git-path", "index"]);
+    assert.equal(existsSync(index), false);
+
+    for (const args of [["create", "vee", "issue_1"], ["path", "vee", "issue_1"]]) {
+      const result = invokeWorktreeCli(fixture, args);
+      assert.notEqual(result.status, 0);
+      assert.equal(result.stdout, "");
+      assert.notEqual(result.stderr, "");
+      assert.ok(existsSync(path.join(target, ".git")));
+    }
+    assert.equal(existsSync(index), false);
+  });
+
+  it("rejects failed post-checkout worktrees on first create, retry, and path while preserving hook changes", (t) => {
+    const fixture = taskFixture(t);
+    const hooks = path.join(fixture.root, "hooks");
+    const target = `${fixture.repo}-issue_1`;
+    mkdirSync(hooks);
+    writeFileSync(
+      path.join(hooks, "post-checkout"),
+      "#!/bin/sh\nprintf 'hook change\\n' > hook-change.txt\nexit 1\n",
+      { mode: 0o755 },
+    );
+    runCommand("git", ["-C", fixture.repo, "config", "core.hooksPath", hooks]);
+
+    for (const args of [
+      ["create", "vee", "issue_1"],
+      ["create", "vee", "issue_1"],
+      ["path", "vee", "issue_1"],
+    ]) {
+      const result = invokeWorktreeCli(fixture, args);
+      assert.notEqual(result.status, 0);
+      assert.equal(result.stdout, "");
+      assert.equal(readFileSync(path.join(target, "hook-change.txt"), "utf8"), "hook change\n");
+    }
+  });
+
+  it("creates independent task worktrees and exposes only absolute paths to noninteractive callers", (t) => {
+    const fixture = taskFixture(t);
+    const first = `${fixture.repo}-issue-123`;
+    const second = `${fixture.repo}-issue-124`;
+    for (const [task, target] of [["issue-123", first], ["issue-124", second]]) {
+      const created = invokeWorktreeCli(fixture, ["create", "vee", task]);
+      assert.equal(created.status, 0, created.stderr);
+      assert.equal(created.stdout, `${target}\n`);
+      assert.equal(runCommand("git", ["-C", target, "branch", "--show-current"]), `task/${task}`);
+    }
+
+    const paths = invokeWorktreeCli(fixture, ["list", "vee"]);
+    assert.equal(paths.status, 0, paths.stderr);
+    assert.ok(paths.stdout.includes(first));
+    assert.ok(paths.stdout.includes(second));
+    assert.equal(invokeWorktreeCli(fixture, ["path", "vee", "issue-123"]).stdout, `${first}\n`);
+    assert.equal(invokeWorktreeCli(fixture, ["path", ".", "issue-123"], second).stdout.trim(), first);
+    assert.match(invokeWorktreeCli(fixture, ["list", "."], second).stdout, /issue-123/);
+  });
+
+  it("reuses the matching task branch without fetching and preserves all file states", (t) => {
+    const fixture = taskFixture(t);
+    const target = `${fixture.repo}-issue-123`;
+    const created = invokeWorktreeCli(fixture, ["create", "vee", "issue-123"]);
+    assert.equal(created.status, 0, created.stderr);
+    runCommand("git", ["-C", target, "remote", "set-url", "origin", path.join(fixture.root, "missing-remote.git")]);
+    writeFileSync(path.join(target, "README.md"), "staged version\n");
+    runCommand("git", ["-C", target, "add", "README.md"]);
+    writeFileSync(path.join(target, "README.md"), "unstaged version\n");
+    writeFileSync(path.join(target, "untracked.txt"), "untracked version\n");
+
+    const reused = invokeWorktreeCli(fixture, ["create", "vee", "issue-123"]);
+    assert.equal(reused.status, 0, reused.stderr);
+    assert.equal(reused.stdout.trim(), target);
+    assert.equal(runCommand("git", ["-C", target, "branch", "--show-current"]), "task/issue-123");
+    assert.equal(runCommand("git", ["-C", target, "show", ":README.md"]), "staged version");
+    assert.equal(readFileSync(path.join(target, "README.md"), "utf8"), "unstaged version\n");
+    assert.equal(readFileSync(path.join(target, "untracked.txt"), "utf8"), "untracked version\n");
+  });
+
+  it("moves for the legacy shell function while the command line create operation stays noninteractive", (t) => {
+    const fixture = taskFixture(t);
+    const created = invokeWorktree(fixture, ["create", "vee", "issue-123"]);
+    assert.equal(created.status, 0, created.stderr);
+    assert.equal(created.stdout, `cwd=${fixture.repo}-issue-123\n`);
+    const pathResult = invokeWorktreeCli(fixture, ["create", ".", "issue-124"], `${fixture.repo}-issue-123`);
+    assert.equal(pathResult.status, 0, pathResult.stderr);
+    assert.equal(pathResult.stdout, `${fixture.repo}-issue-124\n`);
+  });
+
+  it("rejects invalid names, the reserved dev name, occupied sibling repositories, and lock collisions", (t) => {
+    const fixture = taskFixture(t);
+    for (const task of ["", "dev", "Dev", "開発", "-issue-1", "../escape", "issue/123", "issue.123"]) {
+      const invalid = invokeWorktreeCli(fixture, ["create", "vee", task]);
+      assert.notEqual(invalid.status, 0, `accepted invalid task ${task}`);
+      assert.equal(invalid.stdout, "");
+      assert.notEqual(invalid.stderr, "");
+    }
+
+    const occupied = `${fixture.repo}-issue-123`;
+    mkdirSync(occupied);
+    runCommand("git", ["init", "--initial-branch=main", occupied]);
+    const collision = invokeWorktreeCli(fixture, ["create", "vee", "issue-123"]);
+    assert.notEqual(collision.status, 0);
+    assert.equal(runCommand("git", ["-C", occupied, "rev-parse", "--show-toplevel"]), occupied);
+
+    rmSync(occupied, { recursive: true, force: true });
+    const common = runCommand("git", ["-C", fixture.repo, "rev-parse", "--path-format=absolute", "--git-common-dir"]);
+    const lock = path.join(common, "worktree-issue-123.lock");
+    mkdirSync(lock);
+    const busy = invokeWorktreeCli(fixture, ["create", "vee", "issue-123"]);
+    assert.notEqual(busy.status, 0);
+    assert.equal(busy.stdout, "");
+    assert.ok(!existsSync(`${fixture.repo}-issue-123`));
+  });
+
+  it("rejects a task branch already checked out elsewhere without deleting the existing worktree", (t) => {
+    const fixture = taskFixture(t);
+    const existing = path.join(fixture.root, "existing-issue-123");
+    runCommand("git", ["-C", fixture.repo, "worktree", "add", "-b", "task/issue-123", existing, "origin/main"]);
+    const result = invokeWorktreeCli(fixture, ["create", "vee", "issue-123"]);
+    assert.notEqual(result.status, 0);
+    assert.equal(result.stdout, "");
+    assert.equal(runCommand("git", ["-C", existing, "branch", "--show-current"]), "task/issue-123");
+    assert.equal(existsSync(`${fixture.repo}-issue-123`), false);
+  });
+
+  it("rejects an existing task branch when the expected target worktree is absent", (t) => {
+    const fixture = taskFixture(t);
+    runCommand("git", ["-C", fixture.repo, "branch", "task/issue-123", "origin/main"]);
+    const result = invokeWorktreeCli(fixture, ["create", "vee", "issue-123"]);
+    assert.notEqual(result.status, 0);
+    assert.equal(result.stdout, "");
+    assert.match(result.stderr, /Branch already exists/);
+    assert.equal(existsSync(`${fixture.repo}-issue-123`), false);
+  });
+
+  it("rejects a task path whose registered worktree has a different branch", (t) => {
+    const fixture = taskFixture(t);
+    const target = `${fixture.repo}-issue-123`;
+    assert.equal(invokeWorktreeCli(fixture, ["create", "vee", "issue-123"]).status, 0);
+    runCommand("git", ["-C", target, "switch", "-c", "task/other"]);
+    const retry = invokeWorktree(fixture, ["create", "vee", "issue-123"]);
+    assert.notEqual(retry.status, 0);
+    assert.equal(retry.stdout, `cwd=${fixture.repo}\n`);
+    const result = invokeWorktreeCli(fixture, ["path", "vee", "issue-123"]);
+    assert.notEqual(result.status, 0);
+    assert.equal(result.stdout, "");
+    assert.notEqual(result.stderr, "");
+    assert.equal(runCommand("git", ["-C", target, "branch", "--show-current"]), "task/other");
   });
 });

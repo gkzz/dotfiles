@@ -31,6 +31,7 @@ flowchart LR
 | 管理対象 | 適用方法・役割 |
 | --- | --- |
 | `~/.bashrc`、`~/.bash_profile`、`~/.gitconfig` | 共通設定へのリンク |
+| `~/.local/bin/worktree` | 非対話シェルでも使える [worktree コマンド](USAGE.md#worktree) へのリンク |
 | `~/.codex/config.toml` | 共通の権限設定と、未設定のモデル初期値をマージ |
 | `~/.codex/AGENTS.md` | サブエージェントへの委譲方針と[開発コマンドの選び方](../.config/codex/AGENTS.md#開発コマンドの選び方)を管理ブロックとして追加 |
 | `~/.codex/rules/shared.rules` | 共通のコマンド承認ルールをコピー |
