@@ -6,6 +6,7 @@ body:
       label: 仕様案
       description: >-
         対象環境と操作、期待する結果、失敗時の挙動、受け入れ条件を書きます。
+        設定例やログから個人情報と認証情報を除いてください。
         [投稿ガイド](https://github.com/gkzz/dotfiles/blob/main/docs/discussions.md)
       placeholder: どの操作の後に何を確認できれば合格ですか？
     validations:

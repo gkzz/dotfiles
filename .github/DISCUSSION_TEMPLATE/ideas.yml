@@ -6,6 +6,7 @@ body:
       label: 改善のアイデア
       description: >-
         困っていること、改善後の使い方、意見がほしい点を書きます。
+        設定例やログから個人情報と認証情報を除いてください。
         [投稿ガイド](https://github.com/gkzz/dotfiles/blob/main/docs/discussions.md)
       placeholder: どの作業がどのように楽になりますか？
     validations:
