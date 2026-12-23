@@ -36,14 +36,14 @@ test("make explains how to install missing mise while help remains available", (
   assertExit(run("make", ["help", "MISE="], options), 0, "help without mise");
 });
 
-test("apply requires an absent or matching ~/.dotfiles link", (t) => {
+test("install requires an absent or matching ~/.dotfiles link", (t) => {
   const home = mkdtempSync(path.join(os.tmpdir(), "checkout test "));
   t.after(() => rmSync(home, { recursive: true, force: true }));
   const link = path.join(home, ".dotfiles");
   const active = path.join(home, "daily checkout");
   mkdirSync(active);
   const check = (checkout) =>
-    run("bash", ["setup/check-checkout.sh"], {
+    run("bash", ["setup/check-checkout.sh", "install"], {
       env: { HOME: home, DOTFILES: checkout },
     });
 
@@ -95,12 +95,23 @@ for (const [target, expected] of [
         },
       });
 
-    symlinkSync(home, link);
-    const blocked = invoke();
-    assert.notEqual(blocked.status, 0);
-    assert.match(blocked.stderr, /Refusing to apply changes/);
-    assert.equal(existsSync(log), false);
+    const expectBlocked = () => {
+      const blocked = invoke();
+      assert.notEqual(blocked.status, 0);
+      assert.ok(blocked.stderr.includes(`Refusing to run ${target}:`), blocked.stderr);
+      assert.equal(existsSync(log), false);
+    };
 
+    if (target === "uninstall-apply") {
+      expectBlocked();
+    } else {
+      assertExit(invoke(), 0, "first install");
+      assert.equal(readFileSync(log, "utf8").trim(), expected);
+      rmSync(log);
+    }
+
+    symlinkSync(home, link);
+    expectBlocked();
     rmSync(link);
     symlinkSync(root, link);
     assertExit(invoke(), 0, target);
