@@ -131,3 +131,50 @@ jobs:
           make verify-uninstalled
           test -f "$HOME/.codex/config.toml"
           test ! -L "$HOME/.codex/config.toml"
+
+  vee-diff:
+    if: >-
+      github.event_name == 'pull_request' &&
+      github.event.pull_request.user.login == 'renovate[bot]' &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # Report dependency declarations without blocking the existing checks.
+    continue-on-error: true
+    env:
+      GOTOOLCHAIN: local
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Install mise
+        uses: $/.github/actions/setup-mise
+        with:
+          cache-installs: "false"
+
+      - name: Prepare Go for vee
+        run: |
+          mise install --locked go
+          go_bin=$(mise which go)
+          dirname "$go_bin" >> "$GITHUB_PATH"
+
+      - name: Compare dependency declarations and replay the report
+        id: vee
+        uses: gkzz/vee/.github/actions/vee-diff@main
+
+      - name: Summarize vee trial
+        if: ${{ !cancelled() }}
+        env:
+          OUTCOME: ${{ steps.vee.outcome }}
+          DIFF_STATUS: ${{ steps.vee.outputs.diff-status || 'skipped' }}
+          SHOW_STATUS: ${{ steps.vee.outputs.show-status || 'skipped' }}
+        run: |
+          {
+            echo '### vee trial'
+            echo "- Action: $OUTCOME"
+            echo "- diff: $DIFF_STATUS"
+            echo "- show: $SHOW_STATUS"
+          } >> "$GITHUB_STEP_SUMMARY"
