@@ -2,7 +2,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "lint:docs": "textlint --config .config/textlint/.textlintrc.ja.json --ignore-path .config/textlint/.textlintignore README.md \"docs/**/*.md\" \".agents/skills/**/*.md\"",
+    "lint:docs": "textlint --rules-base-directory \"$PWD/node_modules\" --config .config/textlint/.textlintrc.ja.json --ignore-path .config/textlint/.textlintignore README.md \"docs/**/*.md\" \".agents/skills/**/*.md\"",
     "lint:docs:fix": "pnpm run lint:docs --fix"
   },
   "devDependencies": {

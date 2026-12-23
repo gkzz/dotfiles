@@ -35,7 +35,8 @@ example 自体は読み込まれません。`file_opener` は端末側で設定�
 
 ## Command Approval Rules
 
-`shared.rules` はリポジトリを正本とします。コピー先の直接編集は、次の適用で上書きされます。
+共通の承認ルールを変更するときは、[`.config/codex/shared.rules`](../.config/codex/shared.rules) を編集してください。
+`~/.codex/rules/shared.rules` を直接編集すると、次回の適用時に変更が上書きされます。
 端末固有の `local.rules` と、Codex が承認時に更新する `default.rules` は mise で管理しません。
 [端末用のルール例](../.config/codex/local.rules.example)には GitHub の閲覧・検索用 allow を残しています。
 これらはサンドボックス外での実行を許可するため、読み取り専用のサブコマンドに限定しています。
