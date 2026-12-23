@@ -29,6 +29,7 @@ check_remaining_link() {
     fi
 }
 
+check_remaining_link .local/bin/worktree bin/worktree
 check_remaining_link .bashrc
 check_remaining_link .bash_profile
 check_remaining_link .gitconfig

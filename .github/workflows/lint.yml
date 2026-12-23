@@ -43,6 +43,7 @@ jobs:
             setup/init.sh \
             git/hooks/pre-commit \
             setup/mise-install.sh \
+            bin/worktree \
             bash/*.bash \
             .bashrc \
             .bash_profile
