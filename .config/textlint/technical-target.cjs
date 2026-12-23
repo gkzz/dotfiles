@@ -9,10 +9,15 @@ module.exports = ({ Syntax, RuleError, report, locator, getSource }) => ({
   [Syntax.Str](node) {
     const source = getSource(node);
     for (const [phrase, message] of hints) {
-      for (const { index } of source.matchAll(new RegExp(phrase, "g"))) {
+      if (!phrase) continue;
+      let from = 0;
+      while (true) {
+        const index = source.indexOf(phrase, from);
+        if (index === -1) break;
         const end = index + phrase.length;
-        if (/[a-zA-Z0-9_$]$/.test(source.slice(0, index)) ||
-            /^[a-zA-Z0-9_$]/.test(source.slice(end))) continue;
+        from = end;
+        const neighbors = source.charAt(index - 1) + source.charAt(end);
+        if (/[a-zA-Z0-9_$]/.test(neighbors)) continue;
         report(node, new RuleError(message, { padding: locator.range([index, end]) }));
       }
     }

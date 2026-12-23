@@ -15,6 +15,8 @@ import path from "node:path";
 import { describe, it } from "node:test";
 import { assertExit, repositoryRoot, run } from "./helpers/process.js";
 
+const repeatedArticle = "📌 まず正本と照合し、実 Docker で確認してから正本と照合します。\n";
+
 const technicalArticle = [
   "- 模擬 Dockerをテストします。",
   "- 実 Dockerを使います。",
@@ -206,6 +208,22 @@ describe("documentation lint integration", () => {
     assert.equal(readFileSync(included, "utf8"), technicalArticle);
   });
 
+  it("reports exact UTF-16 ranges for repeated and mixed phrases after an emoji", (t) => {
+    const { cwd, skill, included } = createCallerProject(t, "ranges", repeatedArticle);
+    writeFileSync(included, repeatedArticle);
+    const [result] = lintWithSkill(cwd, skill, "ja", 0, "./keep article.md");
+    assert.deepEqual(
+      result.messages.map(({ line, column, range, loc }) => [
+        line, column, loc.end.column, range, repeatedArticle.slice(...range),
+      ]),
+      [
+        [1, 6, 11, [5, 10], "正本と照合"],
+        [1, 13, 21, [12, 20], "実 Docker"],
+        [1, 29, 34, [28, 33], "正本と照合"],
+      ],
+    );
+  });
+
   it("does not warn on specific wording, natural uses, or code", (t) => {
     const { cwd, skill, included } = createCallerProject(
       t,
@@ -222,6 +240,8 @@ describe("documentation lint integration", () => {
         "契約書の正本を保管します。",
         "模擬試験を受けます。",
         "foo_正本と照合_bar は識別子です。",
+        "a正本と照合。正本と照合0。$正本と照合。正本と照合_。",
+        "`正本と照合済み_flag`、`正本と照合ＩＤ`、`正本と照合β`",
         "",
         "`模擬 Docker / 実 Docker / 正本とします / 正本と照合`",
         "",
@@ -438,6 +458,7 @@ it("matches local findings in the isolated container", {
     ["ja", "作業を行う。\n"],
     ["en", "In order to improve writing, use clear words.\n"],
     ["ja", technicalArticle, 0],
+    ["ja", repeatedArticle, 0],
   ]) {
     writeFileSync(included, article);
     const files = ["./keep article.md", "./skip.md"];
