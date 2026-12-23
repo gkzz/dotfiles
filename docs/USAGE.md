@@ -39,6 +39,17 @@ cd ../dotfiles-dev
 git status -sb
 ```
 
+この dotfiles の Bash 設定を使っている場合は、`worktree create` でも ghq 管理下のリポジトリに開発用の worktree を用意できます。
+たとえば次のコマンドで `vee` の隣に `vee-dev` を作成し、そこへ移動します。同名のリポジトリが複数ある場合は `gkzz/vee` のように所有者を指定します。
+
+```bash
+worktree create vee
+```
+
+初回は `git fetch origin` の後、`origin/HEAD` の参照先（未設定なら `origin/main`）から detached HEAD で作成します。
+作業を始める前に `git switch -c feat/example` などでブランチを作成してください。
+同じコマンドを再実行すると、既存の worktree のブランチや変更を保ったまま移動します。`ghql vee-dev` でも移動できます。
+
 次回からは開発用のディレクトリへ移動し、そこで Codex を起動します。
 日常用に戻るときは `cd -P ~/.dotfiles` で移動できます。作業途中の変更は開発用に残ります。
 
