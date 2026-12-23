@@ -131,3 +131,41 @@ jobs:
           make verify-uninstalled
           test -f "$HOME/.codex/config.toml"
           test ! -L "$HOME/.codex/config.toml"
+
+  vee-diff:
+    if: >-
+      github.event_name == 'pull_request' &&
+      github.event.pull_request.user.login == 'renovate[bot]' &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # Report dependency declarations without blocking the existing checks.
+    continue-on-error: true
+    env:
+      GOTOOLCHAIN: local
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Install mise
+        uses: $/.github/actions/setup-mise
+        with:
+          cache-installs: "false"
+
+      # Keep the CLI and the composite action on the same vee commit.
+      - name: Install vee
+        env:
+          GOBIN: ${{ runner.temp }}
+        run: |
+          mise install --locked go
+          mise exec go -- go install github.com/gkzz/vee/cmd/vee@fb7b28722ec42133cbeb3c30e2ac52f9e8fd14e6
+
+      - name: Compare dependency declarations and replay the report
+        uses: gkzz/vee/.github/actions/vee-diff@main
+        with:
+          base-sha: ${{ github.event.pull_request.base.sha }}
+          head-sha: ${{ github.event.pull_request.head.sha }}
+          vee-path: ${{ runner.temp }}/vee

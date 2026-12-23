@@ -9,6 +9,7 @@ workflows:
     '.github/workflows/test.yml':
         - 'actions/cache@v6.1.0'
         - 'actions/checkout@v7.0.1'
+        - 'gkzz/vee@main'
     '.github/workflows/verify-lockfile.yml':
         - 'actions/checkout@v7.0.1'
 dependencies:
@@ -22,3 +23,8 @@ dependencies:
         commit: 'sha1-3d3c42e5aac5ba805825da76410c181273ba90b1'
         owner_id: 44036562
         repo_id: 197814629
+    'gkzz/vee@main':
+        ref: 'main'
+        commit: 'sha1-fb7b28722ec42133cbeb3c30e2ac52f9e8fd14e6'
+        owner_id: 38461277
+        repo_id: 1486513884
