@@ -13,8 +13,11 @@ import {
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, it } from "node:test";
+import { Worker } from "node:worker_threads";
+import { once } from "node:events";
 
 import { repositoryRoot } from "./helpers/process.js";
+import { dockerTestEnv } from "./helpers/docker.js";
 
 const hook = path.join(repositoryRoot, "git/hooks/pre-commit");
 const temporaryRoots = [];
@@ -60,6 +63,233 @@ afterEach(() => {
 });
 
 describe("global pre-commit hook", () => {
+  describe("Docker setup helper", () => {
+    const dockerSetup = path.join(repositoryRoot, "setup/docker.sh");
+
+    function installDockerStub(fakeBin) {
+      executable(
+        path.join(fakeBin, "docker"),
+        `#!/usr/bin/env bash
+set -euo pipefail
+case "$1" in
+  context)
+    [[ "$2" == inspect && "$3" == --format && "$4" == '{{.Endpoints.docker.Host}}' ]] || exit 98
+    [[ \${INSPECT_STATUS:-0} == 0 ]] || exit "$INSPECT_STATUS"
+    printf '%s' "$DOCKER_ENDPOINT"
+    ;;
+  info)
+    touch "$INFO_MARKER"
+    exit "\${DOCKER_STATUS:-0}"
+    ;;
+  *) exit 98 ;;
+esac
+`,
+      );
+    }
+
+    it("sets an isolated HOME and preserves or defaults DOCKER_CONFIG", () => {
+      const root = mkdtempSync(path.join(os.tmpdir(), "dotfiles-docker-env."));
+      temporaryRoots.push(root);
+      const home = path.join(root, "test-home");
+      const originalHome = path.join(root, "original-home");
+      const explicitConfig = path.join(root, "custom-docker-config");
+
+      const defaultEnv = dockerTestEnv(home, { HOME: originalHome });
+      assert.equal(defaultEnv.HOME, home);
+      assert.equal(defaultEnv.DOCKER_CONFIG, path.join(originalHome, ".docker"));
+      assert.equal(defaultEnv.GIT_CONFIG_NOSYSTEM, "1");
+      const explicitEnv = dockerTestEnv(home, {
+        HOME: originalHome,
+        DOCKER_CONFIG: explicitConfig,
+      });
+      assert.equal(explicitEnv.HOME, home);
+      assert.equal(explicitEnv.DOCKER_CONFIG, explicitConfig);
+    });
+
+    it("prints install commands by default and with --dry-run", () => {
+      const root = mkdtempSync(path.join(os.tmpdir(), "dotfiles-docker-setup."));
+      temporaryRoots.push(root);
+      const fakeBin = path.join(root, "bin");
+      mkdirSync(fakeBin);
+      executable(path.join(fakeBin, "sudo"), "#!/usr/bin/env bash\nexit 99\n");
+
+      for (const args of [[], ["--dry-run"]]) {
+        const result = run("bash", [dockerSetup, ...args], {
+          env: { ...process.env, PATH: `${fakeBin}:${process.env.PATH}` },
+        });
+        assert.equal(result.status, 0, result.stderr);
+        assert.match(result.stdout, /sudo apt-get install docker\.io/);
+        assert.match(result.stdout, /sudo systemctl enable --now docker\.service/);
+      }
+    });
+
+    it("accepts a local Docker context and returns docker info status", () => {
+      const root = mkdtempSync(path.join(os.tmpdir(), "dotfiles-docker-check."));
+      temporaryRoots.push(root);
+      const fakeBin = path.join(root, "bin");
+      mkdirSync(fakeBin);
+      installDockerStub(fakeBin);
+      const infoMarker = path.join(root, "info-ran");
+      const env = dockerTestEnv(root, {
+        ...process.env,
+        DOCKER_CONTEXT: "",
+        DOCKER_HOST: "",
+        DOCKER_ENDPOINT: "unix:///var/run/docker.sock",
+        INFO_MARKER: infoMarker,
+        PATH: `${fakeBin}:${process.env.PATH}`,
+      });
+
+      assert.equal(run("bash", [dockerSetup, "--check"], { env }).status, 0);
+      assert.equal(existsSync(infoMarker), true);
+      rmSync(infoMarker);
+      assert.equal(
+        run("bash", [dockerSetup, "--check"], {
+          env: { ...env, DOCKER_STATUS: "17" },
+        }).status,
+        17,
+      );
+    });
+
+    it("rejects saved SSH and TCP endpoints before running docker info", () => {
+      const root = mkdtempSync(path.join(os.tmpdir(), "dotfiles-docker-remote."));
+      temporaryRoots.push(root);
+      const fakeBin = path.join(root, "bin");
+      mkdirSync(fakeBin);
+      const infoMarker = path.join(root, "info-ran");
+      installDockerStub(fakeBin);
+      const env = dockerTestEnv(root, {
+        ...process.env,
+        DOCKER_CONTEXT: "",
+        DOCKER_HOST: "",
+        INFO_MARKER: infoMarker,
+        PATH: `${fakeBin}:${process.env.PATH}`,
+      });
+
+      for (const endpoint of ["ssh://docker.example", "tcp://docker.example:2375"]) {
+        const result = run("bash", [dockerSetup, "--check"], {
+          env: { ...env, DOCKER_ENDPOINT: endpoint },
+        });
+        assert.notEqual(result.status, 0);
+        assert.equal(existsSync(infoMarker), false);
+      }
+    });
+
+    it("does not run docker info when context inspection fails", () => {
+      const root = mkdtempSync(path.join(os.tmpdir(), "dotfiles-docker-inspect."));
+      temporaryRoots.push(root);
+      const fakeBin = path.join(root, "bin");
+      mkdirSync(fakeBin);
+      const infoMarker = path.join(root, "info-ran");
+      installDockerStub(fakeBin);
+      const result = run("bash", [dockerSetup, "--check"], {
+        env: dockerTestEnv(root, {
+          ...process.env,
+          DOCKER_CONTEXT: "",
+          DOCKER_HOST: "",
+          INSPECT_STATUS: "23",
+          DOCKER_ENDPOINT: "unix:///var/run/docker.sock",
+          INFO_MARKER: infoMarker,
+          PATH: `${fakeBin}:${process.env.PATH}`,
+        }),
+      });
+      assert.notEqual(result.status, 0);
+      assert.equal(existsSync(infoMarker), false);
+    });
+
+    it("stops standalone Docker tests on SSH and TCP contexts before running git", async () => {
+      const root = mkdtempSync(path.join(os.tmpdir(), "dotfiles-docker-standalone."));
+      temporaryRoots.push(root);
+      const fakeBin = path.join(root, "bin");
+      mkdirSync(fakeBin);
+      const infoMarker = path.join(root, "info-ran");
+      const gitMarker = path.join(root, "git-ran");
+      installDockerStub(fakeBin);
+      executable(
+        path.join(fakeBin, "git"),
+        `#!/usr/bin/env bash
+touch "$GIT_MARKER"
+exit 71
+`,
+      );
+      const env = dockerTestEnv(root, {
+        ...process.env,
+        DOCKER_CONTEXT: "",
+        DOCKER_HOST: "",
+        GIT_MARKER: gitMarker,
+        INFO_MARKER: infoMarker,
+        PATH: `${fakeBin}:${process.env.PATH}`,
+      });
+      delete env.NODE_TEST_CONTEXT;
+      for (const endpoint of ["ssh://docker.example", "tcp://docker.example:2375"]) {
+        const worker = new Worker(path.join(repositoryRoot, "tests/git-hooks-docker.test.js"), {
+          env: { ...env, DOCKER_ENDPOINT: endpoint },
+        });
+        await assert.rejects(once(worker, "exit"), /Select a local Docker Unix socket/);
+        assert.equal(existsSync(gitMarker), false);
+        assert.equal(existsSync(infoMarker), false);
+      }
+    });
+
+    function applyFixture({ version = "24.04", systemd = true, installed = true,
+      endpoint = "unix:///var/run/docker.sock", linked = false } = {}) {
+      const root = mkdtempSync(path.join(os.tmpdir(), "dotfiles-docker-apply."));
+      temporaryRoots.push(root);
+      mkdirSync(path.join(root, "etc"));
+      writeFileSync(path.join(root, "etc/os-release"), `ID=ubuntu\nVERSION_ID=${version}\n`);
+      if (systemd) mkdirSync(path.join(root, "run/systemd/system"), { recursive: true });
+      if (linked) symlinkSync("desktop.sock", path.join(root, "run/docker.sock"));
+
+      // Only stub commands are reachable, even if a guard regresses.
+      const bin = path.join(root, "bin");
+      mkdirSync(bin);
+      const log = path.join(root, "sudo.log");
+      executable(path.join(bin, "sudo"), '#!/bin/bash\necho "$*" >> "$LOG"\n');
+      executable(path.join(bin, "dpkg-query"), installed
+        ? "#!/bin/bash\necho 'install ok installed'\n" : "#!/bin/bash\nexit 1\n");
+      executable(path.join(bin, "docker"), `#!/bin/bash
+case "$1" in
+  context) echo "$ENDPOINT" ;;
+  info) exit 0 ;;
+  *) exit 98 ;;
+esac
+`);
+      const result = run("/bin/bash", [
+        "-c", 'source "$1"; apply_engine "$2"', "test", dockerSetup, root,
+      ], { env: { PATH: bin, LOG: log, ENDPOINT: endpoint } });
+      return { ...result, sudo: existsSync(log) ? readFileSync(log, "utf8") : "" };
+    }
+
+    it("rejects unsupported hosts and other Docker installations before sudo", () => {
+      for (const [options, reason] of [
+        [{ version: "22.04" }, /Ubuntu 24\.04/],
+        [{ systemd: false }, /Enable systemd/],
+        [{ installed: false }, /Existing Docker installation/],
+        [{ linked: true }, /symbolic link/],
+        [{ endpoint: "unix:///run/user/1000/docker.sock" }, /system Docker socket/],
+        [{ endpoint: "unix:///home/me/.docker/run/docker.sock" }, /system Docker socket/],
+        [{ endpoint: "ssh://docker.example" }, /local Docker Unix socket/],
+      ]) {
+        const result = applyFixture(options);
+        assert.equal(result.status, 1);
+        assert.match(result.stderr, reason);
+        assert.equal(result.sudo, "");
+      }
+    });
+
+    it("only starts the installed service for both system socket paths", () => {
+      for (const endpoint of ["unix:///var/run/docker.sock", "unix:///run/docker.sock"]) {
+        const result = applyFixture({ endpoint });
+        assert.equal(result.status, 0, result.stderr);
+        assert.equal(result.sudo, "systemctl enable --now docker.service\n");
+      }
+    });
+
+    it("rejects unknown options", () => {
+      const result = run("bash", [dockerSetup, "--unknown"]);
+      assert.notEqual(result.status, 0);
+    });
+  });
+
   describe("hook integration", () => {
     it("repository hookを先に実行し、その失敗時はSecretlintを起動しない", () => {
       const root = repository();
