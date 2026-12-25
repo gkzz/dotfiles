@@ -6,7 +6,14 @@ import os from "node:os";
 import path from "node:path";
 import { it } from "node:test";
 
+import { dockerTestEnv } from "./helpers/docker.js";
 import { repositoryRoot } from "./helpers/process.js";
+
+const check = spawnSync("bash", [path.join(repositoryRoot, "setup/docker.sh"), "--check"], {
+  encoding: "utf8",
+  env: { ...process.env },
+});
+assert.equal(check.status, 0, check.stderr || check.error?.message);
 
 const hooksPath = path.join(repositoryRoot, "git/hooks");
 const { privateKey: testKey } = generateKeyPairSync("rsa", {
@@ -40,7 +47,7 @@ for (const scenario of cases) {
     const repository = path.join(root, "repository");
     mkdirSync(home);
     mkdirSync(path.join(repository, "nested"), { recursive: true });
-    const env = { ...process.env, HOME: home, GIT_CONFIG_NOSYSTEM: "1" };
+    const env = dockerTestEnv(home);
 
     function git(args, expectedStatus = 0) {
       const result = spawnSync("git", args, {
