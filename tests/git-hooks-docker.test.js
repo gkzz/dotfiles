@@ -9,6 +9,12 @@ import { it } from "node:test";
 import { dockerTestEnv } from "./helpers/docker.js";
 import { repositoryRoot } from "./helpers/process.js";
 
+const check = spawnSync("bash", [path.join(repositoryRoot, "setup/docker.sh"), "--check"], {
+  encoding: "utf8",
+  env: { ...process.env },
+});
+assert.equal(check.status, 0, check.stderr || check.error?.message);
+
 const hooksPath = path.join(repositoryRoot, "git/hooks");
 const { privateKey: testKey } = generateKeyPairSync("rsa", {
   modulusLength: 2048,

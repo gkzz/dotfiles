@@ -13,6 +13,8 @@ import {
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, it } from "node:test";
+import { Worker } from "node:worker_threads";
+import { once } from "node:events";
 
 import { repositoryRoot } from "./helpers/process.js";
 import { dockerTestEnv } from "./helpers/docker.js";
@@ -192,6 +194,94 @@ esac
       });
       assert.notEqual(result.status, 0);
       assert.equal(existsSync(infoMarker), false);
+    });
+
+    it("stops standalone Docker tests on SSH and TCP contexts before running git", async () => {
+      const root = mkdtempSync(path.join(os.tmpdir(), "dotfiles-docker-standalone."));
+      temporaryRoots.push(root);
+      const fakeBin = path.join(root, "bin");
+      mkdirSync(fakeBin);
+      const infoMarker = path.join(root, "info-ran");
+      const gitMarker = path.join(root, "git-ran");
+      installDockerStub(fakeBin);
+      executable(
+        path.join(fakeBin, "git"),
+        `#!/usr/bin/env bash
+touch "$GIT_MARKER"
+exit 71
+`,
+      );
+      const env = dockerTestEnv(root, {
+        ...process.env,
+        DOCKER_CONTEXT: "",
+        DOCKER_HOST: "",
+        GIT_MARKER: gitMarker,
+        INFO_MARKER: infoMarker,
+        PATH: `${fakeBin}:${process.env.PATH}`,
+      });
+      delete env.NODE_TEST_CONTEXT;
+      for (const endpoint of ["ssh://docker.example", "tcp://docker.example:2375"]) {
+        const worker = new Worker(path.join(repositoryRoot, "tests/git-hooks-docker.test.js"), {
+          env: { ...env, DOCKER_ENDPOINT: endpoint },
+        });
+        await assert.rejects(once(worker, "exit"), /Select a local Docker Unix socket/);
+        assert.equal(existsSync(gitMarker), false);
+        assert.equal(existsSync(infoMarker), false);
+      }
+    });
+
+    function applyFixture({ version = "24.04", systemd = true, installed = true,
+      endpoint = "unix:///var/run/docker.sock", linked = false } = {}) {
+      const root = mkdtempSync(path.join(os.tmpdir(), "dotfiles-docker-apply."));
+      temporaryRoots.push(root);
+      mkdirSync(path.join(root, "etc"));
+      writeFileSync(path.join(root, "etc/os-release"), `ID=ubuntu\nVERSION_ID=${version}\n`);
+      if (systemd) mkdirSync(path.join(root, "run/systemd/system"), { recursive: true });
+      if (linked) symlinkSync("desktop.sock", path.join(root, "run/docker.sock"));
+
+      // Only stub commands are reachable, even if a guard regresses.
+      const bin = path.join(root, "bin");
+      mkdirSync(bin);
+      const log = path.join(root, "sudo.log");
+      executable(path.join(bin, "sudo"), '#!/bin/bash\necho "$*" >> "$LOG"\n');
+      executable(path.join(bin, "dpkg-query"), installed
+        ? "#!/bin/bash\necho 'install ok installed'\n" : "#!/bin/bash\nexit 1\n");
+      executable(path.join(bin, "docker"), `#!/bin/bash
+case "$1" in
+  context) echo "$ENDPOINT" ;;
+  info) exit 0 ;;
+  *) exit 98 ;;
+esac
+`);
+      const result = run("/bin/bash", [
+        "-c", 'source "$1"; apply_engine "$2"', "test", dockerSetup, root,
+      ], { env: { PATH: bin, LOG: log, ENDPOINT: endpoint } });
+      return { ...result, sudo: existsSync(log) ? readFileSync(log, "utf8") : "" };
+    }
+
+    it("rejects unsupported hosts and other Docker installations before sudo", () => {
+      for (const [options, reason] of [
+        [{ version: "22.04" }, /Ubuntu 24\.04/],
+        [{ systemd: false }, /Enable systemd/],
+        [{ installed: false }, /Existing Docker installation/],
+        [{ linked: true }, /symbolic link/],
+        [{ endpoint: "unix:///run/user/1000/docker.sock" }, /system Docker socket/],
+        [{ endpoint: "unix:///home/me/.docker/run/docker.sock" }, /system Docker socket/],
+        [{ endpoint: "ssh://docker.example" }, /local Docker Unix socket/],
+      ]) {
+        const result = applyFixture(options);
+        assert.equal(result.status, 1);
+        assert.match(result.stderr, reason);
+        assert.equal(result.sudo, "");
+      }
+    });
+
+    it("only starts the installed service for both system socket paths", () => {
+      for (const endpoint of ["unix:///var/run/docker.sock", "unix:///run/docker.sock"]) {
+        const result = applyFixture({ endpoint });
+        assert.equal(result.status, 0, result.stderr);
+        assert.equal(result.sudo, "systemctl enable --now docker.service\n");
+      }
     });
 
     it("rejects unknown options", () => {

@@ -38,8 +38,17 @@ bash setup/docker.sh --check
 
 `--check` は `docker context inspect` で接続先を調べ、ローカルの Unix ソケット（`unix:///` で始まるパス）の場合だけ `docker info` を実行します。
 フックは一時ディレクトリをコンテナにマウントするため、SSH や TCP の接続先は使えません。
-接続先が異なる場合は、`DOCKER_HOST` と `DOCKER_CONTEXT` の設定を確認し、`docker context ls` でローカルの接続先を探してください。
-`docker context use <名前>` で切り替えて再確認し、接続できたら「フックの動作確認」へ進みます。
+`DOCKER_CONTEXT` と `DOCKER_HOST` は、`docker context use` で保存した設定より優先されます。
+Ubuntu の標準の Docker Engine に切り替える場合は、現在のシェルで次のように実行します。
+
+```bash
+unset DOCKER_HOST DOCKER_CONTEXT
+docker context ls
+docker context use default
+bash setup/docker.sh --check
+```
+
+`docker context use` の選択は次回以降も残ります。接続できたら「フックの動作確認」へ進みます。
 
 ### WSL2 の Ubuntu 24.04 に Docker Engine を導入する
 
@@ -57,7 +66,8 @@ bash setup/docker.sh --apply
 
 `--apply` は Ubuntu の [docker.io](https://packages.ubuntu.com/noble/docker.io) パッケージを導入し、サービスの自動起動を有効にして起動します。
 導入済みならパッケージの操作を省きます。最後に一般ユーザーで接続を確認します。
-Docker CLI がある場合は、サービスの操作前にも接続先を確認します。
+Docker CLI がある場合、`--apply` は接続先が `unix:///var/run/docker.sock` または `unix:///run/docker.sock` のときだけサービスを操作します。
+ソケット自体がシンボリックリンクの場合も停止します。Rootless Docker や Docker Desktop を使う場合は `--check` だけを実行してください。
 `--apply` を実行するときは、`DOCKER_HOST` と `DOCKER_CONTEXT` を未設定にしてください。
 
 ### 接続を拒否されたとき
@@ -82,7 +92,8 @@ bash setup/docker.sh --check
 mise exec -- node --test tests/git-hooks-docker.test.js
 ```
 
-[統合テスト](TESTING.md)は一時リポジトリでコミットを試し、通常の変更は通り、秘密鍵をステージした変更は拒否されることを確認します。
+[統合テスト](TESTING.md)は最初に `--check` を実行し、失敗した場合は停止します。
+接続できたら一時リポジトリでコミットを試し、通常の変更は通り、秘密鍵をステージした変更は拒否されることを確認します。
 
 ## Development
 
