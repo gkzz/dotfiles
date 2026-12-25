@@ -40,7 +40,7 @@ flowchart LR
 | `~/.config/mise/config.toml` | ルートの `mise.toml` へのリンク |
 | `~/.agents/skills/` の管理対象スキル | 各スキルへのリンク。Codex もここから読み込む |
 | Homebrew の `git` | `[bootstrap.packages]` で管理 |
-| 開発ツール | `[tools]` と `mise.lock` で管理 |
+| 開発ツール（GitHub CLI など） | `[tools]` と `mise.lock` で管理 |
 
 ## Configuration and Symlinks
 
