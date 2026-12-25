@@ -27,6 +27,63 @@ Homebrew のインストール時に OS や権限の確認を求められる場�
 
 GitHub CLI（`gh`）を使う場合は、適用後に[端末ごとの初回認証](GIT-CREDENTIAL-MANAGER.md#github-cli)を行ってください。
 
+## Docker
+
+Git のグローバルな `pre-commit` フックは、ステージした内容を Docker 版 Secretlint で検査します。
+`make setup` では Docker を導入しません。コミットするユーザーで、まず次のコマンドを実行してください。
+
+```bash
+bash setup/docker.sh --check
+```
+
+`--check` は `docker context inspect` で接続先を調べ、ローカルの Unix ソケット（`unix:///` で始まるパス）の場合だけ `docker info` を実行します。
+フックは一時ディレクトリをコンテナにマウントするため、SSH や TCP の接続先は使えません。
+接続先が異なる場合は、`DOCKER_HOST` と `DOCKER_CONTEXT` の設定を確認し、`docker context ls` でローカルの接続先を探してください。
+`docker context use <名前>` で切り替えて再確認し、接続できたら「フックの動作確認」へ進みます。
+
+### WSL2 の Ubuntu 24.04 に Docker Engine を導入する
+
+Windows で Docker Desktop を使う場合は、[WSL 連携](https://docs.docker.com/desktop/features/wsl/)を有効にしてください。
+この場合、Ubuntu 側に Docker Engine を重ねて導入しないでください。
+macOS では [Docker Desktop](https://docs.docker.com/desktop/setup/install/mac-install/) を起動します。
+
+Ubuntu 内で Engine を動かす場合は、[systemd](https://learn.microsoft.com/windows/wsl/systemd) を有効にしてから次のコマンドを実行します。
+引数を省略すると、実行予定のコマンドだけを表示します。
+
+```bash
+bash setup/docker.sh
+bash setup/docker.sh --apply
+```
+
+`--apply` は Ubuntu の [docker.io](https://packages.ubuntu.com/noble/docker.io) パッケージを導入し、サービスの自動起動を有効にして起動します。
+導入済みならパッケージの操作を省きます。最後に一般ユーザーで接続を確認します。
+Docker CLI がある場合は、サービスの操作前にも接続先を確認します。
+`--apply` を実行するときは、`DOCKER_HOST` と `DOCKER_CONTEXT` を未設定にしてください。
+
+### 接続を拒否されたとき
+
+サービスの起動後も `permission denied` で終わる場合は、`docker context show` と `ls -l /var/run/docker.sock` で接続先と所有グループを確認します。
+Ubuntu のローカルソケットを所有する [docker グループ](https://docs.docker.com/engine/install/linux-postinstall/)に参加すると、ホストの root に相当する権限を得ます。
+この権限を付与してよい場合だけ、対象ユーザーで次のコマンドを実行してください。
+
+```bash
+sudo usermod -aG docker "$(id -un)"
+```
+
+ログアウトして再ログインし、`id -nG` に `docker` が含まれることを確認します。
+エージェントの隔離環境にはホストの Docker ソケットを共有しません。
+
+### フックの動作確認
+
+開発用ディレクトリで、普段 Git を使うユーザーのまま実行します。初回はイメージの取得に通信が必要です。
+
+```bash
+bash setup/docker.sh --check
+mise exec -- node --test tests/git-hooks-docker.test.js
+```
+
+[統合テスト](TESTING.md)は一時リポジトリでコミットを試し、通常の変更は通り、秘密鍵をステージした変更は拒否されることを確認します。
+
 ## Development
 
 `~/.dotfiles` が指すディレクトリでは、ブランチを切り替えるだけでも Bash、Git、mise、スキルの設定が変わります。
