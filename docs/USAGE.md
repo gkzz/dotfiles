@@ -25,6 +25,8 @@ macOS の標準シェルが zsh でも make の各コマンドは実行できま
 
 Homebrew のインストール時に OS や権限の確認を求められる場合があります。
 
+GitHub CLI（`gh`）を使う場合は、適用後に[端末ごとの初回認証](GIT-CREDENTIAL-MANAGER.md#github-cli)を行ってください。
+
 ## Development
 
 `~/.dotfiles` が指すディレクトリでは、ブランチを切り替えるだけでも Bash、Git、mise、スキルの設定が変わります。
