@@ -34,18 +34,31 @@ Ubuntu が作成した `~/.bashrc` があると、`make install` が `refusing t
 diff -u /etc/skel/.bashrc ~/.bashrc
 ```
 
-差分がある場合は内容を確認し、元のファイルを未使用の名前で退避してから進んでください。
-適用後に必要な設定だけを `~/.bashrc.local` に移せます。
-比較に失敗した場合やシンボリックリンクの場合は、先にファイルやリンク先を確認してください。
+比較に失敗した場合や `~/.bashrc` がシンボリックリンクの場合は、ここで止めてファイルやリンク先を確認してください。
+比較できた場合は、次のどちらか一方を実行します。退避先がすでにある場合は `backup` に別の名前を指定してください。
 
-次の例は標準ファイルと同じ通常ファイルだけを退避します。
-退避先がすでにある場合は別の名前を選んでください。
+#### 差分がない場合
 
 ```bash
 backup=~/.bashrc.before-dotfiles
 if [ -f ~/.bashrc ] && [ ! -L ~/.bashrc ] &&
    [ ! -e "$backup" ] && [ ! -L "$backup" ] &&
    diff -u /etc/skel/.bashrc ~/.bashrc; then
+  mv -nT ~/.bashrc "$backup"
+else
+  echo "退避していません。元のファイルと退避先を確認してください。"
+fi
+```
+
+#### 独自の変更がある場合
+
+差分を読み、退避してよいことを確認してから実行してください。
+適用後に必要な設定だけを退避先から `~/.bashrc.local` に移せます。
+
+```bash
+backup=~/.bashrc.before-dotfiles
+if [ -f ~/.bashrc ] && [ ! -L ~/.bashrc ] &&
+   [ ! -e "$backup" ] && [ ! -L "$backup" ]; then
   mv -nT ~/.bashrc "$backup"
 else
   echo "退避していません。元のファイルと退避先を確認してください。"
