@@ -6,6 +6,7 @@ settings:
 
 overrides:
   textlint@15>glob: 14.0.6
+  textlint@16>glob: 14.0.6
   glob@14>minimatch: 11.0.10
 
 importers:
