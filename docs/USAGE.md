@@ -54,8 +54,17 @@ fi
 
 ### 適用して動作を確認する
 
-`make install` で変更予定を確認します。既存ファイルとの競合があれば、解消してから再実行してください。
+まず dry-run で変更予定を確認します。
+
+```bash
+make install
+```
+
+既存ファイルとの競合があれば、解消してから再実行してください。
 初回の dry-run で mise の trust 警告が出た例を確認しています。このときは手動で信頼設定を変えずに、適用後に警告が消えました。
+
+すでに Codex を利用している場合は、適用前に [Codex の設定をバックアップ](TROUBLESHOOTING.md#codex-settings-backup-and-restore)してください。
+`~/.codex/config.toml` にマージした設定は、解除後も残ります。
 
 dry-run が成功し、変更内容に問題がなければ、次のコマンドを順に実行します。
 
@@ -305,6 +314,12 @@ make verify-dotfiles # dotfile の状態を確認
 適用前に dry-run の出力を確認してください。bootstrap は宣言されたパッケージ、dotfile、ツールを順に適用します。失敗時の対応は[トラブルシューティング](TROUBLESHOOTING.md#apply-failures)を参照してください。同じ HOME への適用・解除は同時に実行しないでください。
 
 ## Uninstall
+
+[WSL2 の初回導入](#wsl2-ubuntu-2404)の例に従って clone した場合は、次のコマンドでリポジトリに戻ります。
+
+```bash
+cd ~/ghq/github.com/gkzz/dotfiles
+```
 
 リポジトリのルートで `make uninstall` の出力を確認し、問題がなければ解除します。
 解除の検証には `jq` が必要です。`command -v jq` で見つからない場合は、Ubuntu では `sudo apt install jq` で導入できます。
