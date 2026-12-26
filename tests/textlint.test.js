@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
 import {
+  closeSync,
   copyFileSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
+  openSync,
   readFileSync,
   realpathSync,
   rmSync,
@@ -54,8 +56,21 @@ function createCallerProject(t, label, sourceText) {
   return { cwd, skill, included };
 }
 
+// In the Codex Linux sandbox, spawnSync pipes can report EPERM or lose JSON
+// even when the CLI completed. Each caller project has its own temporary cwd.
+function runTextlint(command, args, { cwd, env }) {
+  const output = path.join(cwd, "stdout.json");
+  const fd = openSync(output, "w", 0o600);
+  try {
+    const result = run(command, args, { cwd, env, stdio: ["ignore", fd, "pipe"] });
+    return { ...result, stdout: readFileSync(output, "utf8") };
+  } finally {
+    closeSync(fd);
+  }
+}
+
 function lintWithSkill(cwd, skill, language, expected, ...files) {
-  const result = run(
+  const result = runTextlint(
     "/bin/bash",
     ["-p", path.join(skill, "scripts", `lint-${language}.sh`), ...files],
     { cwd, env: isolatedEnvironment(cwd) },
@@ -123,7 +138,7 @@ describe("documentation lint integration", () => {
     mkdirSync(path.join(cwd, "config"));
     writeFileSync(path.join(cwd, "config/custom.ignore"), "keep article.md\n");
     writeFileSync(included, "作業する。\n");
-    const result = run(
+    const result = runTextlint(
       "/bin/bash",
       [
         "-p",
@@ -188,7 +203,7 @@ describe("documentation lint integration", () => {
     const [english] = lintWithSkill(cwd, skill, "en", 0, "./keep article.md");
     assert.deepEqual(english.messages, []);
 
-    const fix = run(
+    const fix = runTextlint(
       process.execPath,
       [
         path.join(repositoryRoot, "node_modules/textlint/bin/textlint.js"),
@@ -316,7 +331,7 @@ describe("documentation lint integration", () => {
     );
 
     writeFileSync(included, "A short sentence is clear.\n");
-    const result = run(
+    const result = runTextlint(
       "/bin/bash",
       ["-p", path.join(skill, "scripts/lint-en.sh"), "./keep article.md"],
       {
