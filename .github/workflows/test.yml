@@ -178,3 +178,37 @@ jobs:
             echo "- diff: $DIFF_STATUS"
             echo "- show: $SHOW_STATUS"
           } >> "$GITHUB_STEP_SUMMARY"
+
+  vee-pnpm-experimental:
+    if: >-
+      github.event_name == 'pull_request' &&
+      github.event.pull_request.user.login == 'renovate[bot]' &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # Observe lockfile coverage independently of vee-diff and pnpm audit.
+    continue-on-error: true
+    env:
+      GOTOOLCHAIN: local
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Install mise
+        uses: $/.github/actions/setup-mise
+        with:
+          cache-installs: "false"
+
+      - name: Prepare Go for the pnpm comparison
+        run: |
+          mise install --locked go
+          go_bin=$(mise which go)
+          dirname "$go_bin" >> "$GITHUB_PATH"
+
+      - name: Compare root pnpm lockfile coverage
+        uses: gkzz/vee/.github/actions/vee-pnpm-experimental@main
+        with:
+          show-counts: "false"
