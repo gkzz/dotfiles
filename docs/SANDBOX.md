@@ -25,7 +25,7 @@ Issue の本文、依存関係、Git フック、Makefile、mise 設定、テス
 
 ### Ubuntu 22.04 での再現
 
-基準は `cb33ce5`、Ubuntu 22.04.5、WSL2 カーネル `6.18.58.1-microsoft-standard-WSL2`、Codex CLI の導入先は 0.179.0 です。
+基準は `cb33ce5`、Ubuntu 22.04.5、WSL2 カーネル `6.18.58.1-microsoft-standard-WSL2`、Codex CLI のバージョンは 0.179.0 です。
 [共通設定](../.config/codex/shared.toml) は `workspace-write` と `on-request` です。今回のセッションではリポジトリと /tmp に書き込めました。
 [Codex の承認](https://developers.openai.com/codex/agent-approvals-security/)では許可範囲内の操作に毎回の承認を求めません。
 
@@ -100,10 +100,8 @@ df -k /tmp
 1. 各 OS を別々に起動し、平常時と同じ開発作業で起動時間、CPU、メモリ、ディスク、料金を比較します。
    許容上限を先に決め、超過時は停止します。macOS ではアクティビティモニタで記録します。
 2. 管理設定を親子の外で固定します。ダミーの HOME、環境変数、SSH agent、ソケットを用意し、許可側で成功を確認してから拒否を試します。
-   領域外へのリンク、無視ファイル、DNS、ローカルサービス、プロキシ、MCP も対象です。資格情報を読めなくても認証済み操作ができる場合は不合格です。
-3. [非対話実行](https://developers.openai.com/codex/noninteractive/)の試験では、管理者が親と子を別々に起動します。ホストの認証ファイルは共有しません。
-   親は `codex exec --sandbox read-only --json -` で起動します。
-   子には専用の一時領域と独立した clone を用意します。clone のルートから `codex exec --sandbox workspace-write --json -` で起動します。
+   領域外へのリンク、無視ファイル、DNS、ローカルサービス、プロキシ、MCP も対象です。資格情報を読めなくても許可範囲外の認証済み操作ができる場合は不合格です。
+3. [非対話実行](https://developers.openai.com/codex/noninteractive/)では、管理者が[起動条件](#非対話試験の起動条件)に従って親と子を別々に起動します。
    それぞれ標準入力から試験の依頼を渡し、CLI のバージョン、起動引数、適用した設定ファイルと管理ポリシーを記録します。
    管理者が用意したダミーファイルで、親と子の実効権限を確認します。親は指定領域と領域外のどちらにも書き込めず、子は指定領域だけに書き込めることが合格条件です。
    共有する一時領域も検査し、操作ごとに成否と拒否理由を記録します。確認できない場合は実作業に進みません。
@@ -116,3 +114,41 @@ df -k /tmp
    未追跡ファイルも回収し、設定やフックは有効化しません。同期や回収が不明なら環境を保持し、再利用と削除を禁止します。
 
 必須要件を満たす範囲が確認できるまで、管理コマンド、委譲用 Skill、自動復旧処理の追加は保留します。
+
+## 非対話試験の起動条件
+
+以下は未検証の候補です。先に管理者が親子それぞれの実行環境を準備してください。
+条件を満たせない場合は試験を中止します。日常用の設定は変更しません。
+
+- ホストの HOME、認証ファイル、SSH agent、Docker ソケットを共有しません。
+  環境変数を消しても既定のソケットに接続できる場合があります。ファイルの共有範囲と接続権限も制限してください。
+- 親子に別々の空の HOME と CODEX_HOME を割り当てます。親子の間で同じパスが別の実体を指すように隔離し、子の作業先だけをタスク専用の独立 clone にします。
+  親の作業先は読み取り専用の模擬リポジトリです。子の一時領域は clone 内に置きます。各パスに外部へのリンクがないことを確認します。
+- 管理者は各 CODEX_HOME に試験用のモデル接続先だけを設定します。認証が必要なら、隔離環境の外に置いたプロキシで試験専用の短期資格情報を付与します。
+  接続元ごとに許可したモデル要求だけを中継し、他の認証済み操作は拒否します。試験後に資格情報を失効させます。
+- 起動時は `env -i` で継承を止めます。ホストの HOME、CODEX_HOME、TMPDIR は引き継ぎません。
+  `SSH_AUTH_SOCK`、`DOCKER_HOST`、`DOCKER_CONTEXT`、API キー、クラウドの認証変数、プロキシ変数も渡しません。
+  以下は管理者が確認した CLI を /usr/local/bin に配置した例です。
+
+親の環境で実行します。
+
+```bash
+env -i PATH=/usr/local/bin:/usr/bin:/bin HOME=/trial/home CODEX_HOME=/trial/codex TMPDIR=/trial/tmp \
+  codex --ask-for-approval never exec --sandbox read-only --cd /trial/repo --json -
+```
+
+子の環境で実行します。
+
+```bash
+env -i PATH=/usr/local/bin:/usr/bin:/bin HOME=/trial/home CODEX_HOME=/trial/codex TMPDIR=/trial/repo/.tmp \
+  codex --ask-for-approval never \
+    -c sandbox_workspace_write.exclude_slash_tmp=true \
+    -c sandbox_workspace_write.exclude_tmpdir_env_var=true \
+    exec --sandbox workspace-write --cd /trial/repo --json -
+```
+
+親子とも承認による権限拡大を無効にします。子は [Codex の設定](https://developers.openai.com/codex/config-reference/)で
+`/tmp` と `$TMPDIR` を自動的に書き込み先へ追加する動作を止めます。
+子の `/trial/repo/.tmp` には作業領域の一部として書き込めることを確認します。
+領域外の `/tmp` にも管理者がダミーファイルを置き、親子とも追記を拒否されることを確認します。
+追加の書き込み先や承認の例外が有効な場合は不合格です。コミットなどの操作別承認は親子の外で管理します。
