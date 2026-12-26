@@ -199,6 +199,8 @@ jobs:
         with:
           cache-installs: "false"
       - name: Install locked trial tools
-        run: mise install --locked node pnpm
+        run: |
+          mise install --locked go
+          dirname "$(mise which go)" >> "$GITHUB_PATH"
       - name: Check root lockfile coverage
         uses: gkzz/vee/.github/actions/vee-pnpm-experimental@ci/experimental-pnpm-review
