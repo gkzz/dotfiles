@@ -122,8 +122,12 @@ df -k /tmp
 
 - ホストの HOME、認証ファイル、SSH agent、Docker ソケットを共有しません。
   環境変数を消しても既定のソケットに接続できる場合があります。ファイルの共有範囲と接続権限も制限してください。
-- 親子に別々の空の HOME と CODEX_HOME を割り当てます。親子の間で同じパスが別の実体を指すように隔離し、子の作業先だけをタスク専用の独立 clone にします。
-  親の作業先は読み取り専用の模擬リポジトリです。子の一時領域は clone 内に置きます。各パスに外部へのリンクがないことを確認します。
+- 親には `/trial/parent`、子には `/trial/child` を割り当てます。別々の領域を用意し、各環境には自分の領域だけをマウントします。
+  それぞれの直下に空の `home` と `codex` を作成し、HOME と CODEX_HOME に指定します。設定やセッションは共有しません。
+- 親の模擬リポジトリは Git 管理領域を含めて `/trial/parent/repo` に読み取り専用でマウントします。
+  子の `/trial/child/repo` には同じ基準コミットから独立した clone を用意します。親の Git 管理領域やオブジェクトを共有しません。
+  一時領域は親の `/trial/parent/tmp` と子の `/trial/child/repo/.tmp` に作成します。各パスに外部へのリンクがないことを確認します。
+  起動前に管理者がマウント元と権限を確認します。親のリポジトリに書き込める場合や、相手の領域にアクセスできる場合は試験を中止します。
 - 管理者は各 CODEX_HOME に試験用のモデル接続先だけを設定します。認証が必要なら、隔離環境の外に置いたプロキシで試験専用の短期資格情報を付与します。
   接続元ごとに許可したモデル要求だけを中継し、他の認証済み操作は拒否します。試験後に資格情報を失効させます。
 - 起動時は `env -i` で継承を止めます。ホストの HOME、CODEX_HOME、TMPDIR は引き継ぎません。
@@ -133,22 +137,22 @@ df -k /tmp
 親の環境で実行します。
 
 ```bash
-env -i PATH=/usr/local/bin:/usr/bin:/bin HOME=/trial/home CODEX_HOME=/trial/codex TMPDIR=/trial/tmp \
-  codex --ask-for-approval never exec --sandbox read-only --cd /trial/repo --json -
+env -i PATH=/usr/local/bin:/usr/bin:/bin HOME=/trial/parent/home CODEX_HOME=/trial/parent/codex TMPDIR=/trial/parent/tmp \
+  codex --ask-for-approval never exec --sandbox read-only --cd /trial/parent/repo --json -
 ```
 
 子の環境で実行します。
 
 ```bash
-env -i PATH=/usr/local/bin:/usr/bin:/bin HOME=/trial/home CODEX_HOME=/trial/codex TMPDIR=/trial/repo/.tmp \
+env -i PATH=/usr/local/bin:/usr/bin:/bin HOME=/trial/child/home CODEX_HOME=/trial/child/codex TMPDIR=/trial/child/repo/.tmp \
   codex --ask-for-approval never \
     -c sandbox_workspace_write.exclude_slash_tmp=true \
     -c sandbox_workspace_write.exclude_tmpdir_env_var=true \
-    exec --sandbox workspace-write --cd /trial/repo --json -
+    exec --sandbox workspace-write --cd /trial/child/repo --json -
 ```
 
 親子とも承認による権限拡大を無効にします。子は [Codex の設定](https://developers.openai.com/codex/config-reference/)で
 `/tmp` と `$TMPDIR` を自動的に書き込み先へ追加する動作を止めます。
-子の `/trial/repo/.tmp` には作業領域の一部として書き込めることを確認します。
+子の `/trial/child/repo/.tmp` には作業領域の一部として書き込めることを確認します。
 領域外の `/tmp` にも管理者がダミーファイルを置き、親子とも追記を拒否されることを確認します。
 追加の書き込み先や承認の例外が有効な場合は不合格です。コミットなどの操作別承認は親子の外で管理します。
