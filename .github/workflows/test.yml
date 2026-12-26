@@ -164,6 +164,8 @@ jobs:
       - name: Compare dependency declarations and replay the report
         id: vee
         uses: gkzz/vee/.github/actions/vee-diff@main
+        with:
+          mise-min-version: 'true'
 
       - name: Summarize vee trial
         if: ${{ !cancelled() }}
@@ -178,3 +180,25 @@ jobs:
             echo "- diff: $DIFF_STATUS"
             echo "- show: $SHOW_STATUS"
           } >> "$GITHUB_STEP_SUMMARY"
+
+  vee-pnpm-experimental:
+    if: >-
+      github.event_name == 'pull_request' &&
+      github.event.pull_request.user.login == 'renovate[bot]' &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: $/.github/actions/setup-mise
+        with:
+          cache-installs: "false"
+      - name: Install locked trial tools
+        run: mise install --locked node pnpm
+      - name: Check root lockfile coverage
+        uses: gkzz/vee/.github/actions/vee-pnpm-experimental@ci/experimental-pnpm-review
