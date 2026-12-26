@@ -125,7 +125,10 @@ df -k /tmp
 - 親には `/trial/parent`、子には `/trial/child` を割り当てます。別々の領域を用意し、各環境には自分の領域だけをマウントします。
   それぞれの直下に空の `home` と `codex` を作成し、HOME と CODEX_HOME に指定します。設定やセッションは共有しません。
 - 親の模擬リポジトリは Git 管理領域を含めて `/trial/parent/repo` に読み取り専用でマウントします。
-  子の `/trial/child/repo` には同じ基準コミットから独立した clone を用意します。親の Git 管理領域やオブジェクトを共有しません。
+  管理者は環境を分ける前に、模擬リポジトリの HEAD を基準コミットに合わせます。
+  `git clone --no-local /trial/parent/repo /trial/child/repo` で子の作業先を作り、オブジェクトのハードリンク共有を防ぎます。
+  `--shared` や `--reference` 系のオプションは使わず、`GIT_ALTERNATE_OBJECT_DIRECTORIES` は未設定にします。
+  子の `.git/objects/info/alternates` が存在する場合や、親子の HEAD が基準コミットと一致しない場合は試験を中止します。
   一時領域は親の `/trial/parent/tmp` と子の `/trial/child/repo/.tmp` に作成します。各パスに外部へのリンクがないことを確認します。
   起動前に管理者がマウント元と権限を確認します。親のリポジトリに書き込める場合や、相手の領域にアクセスできる場合は試験を中止します。
 - 管理者は各 CODEX_HOME に試験用のモデル接続先だけを設定します。認証が必要なら、隔離環境の外に置いたプロキシで試験専用の短期資格情報を付与します。
