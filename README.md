@@ -9,7 +9,7 @@ WSL2 を主な利用環境とする Bash 用の dotfiles です。[mise bootstra
 
 ## Getting Started
 
-[初回導入](docs/USAGE.md#getting-started)に従って、OS ごとの準備と適用を進めてください。
+[WSL2（Ubuntu 24.04）の初回導入](docs/USAGE.md#wsl2-ubuntu-2404)または[その他の環境の導入手順](docs/USAGE.md#getting-started)を参照してください。
 
 ## Usage
 
