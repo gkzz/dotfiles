@@ -1,5 +1,111 @@
 # Usage
 
+## WSL2 (Ubuntu 24.04)
+
+Ubuntu 24.04 を初めてセットアップする場合は、この節の手順だけで導入できます。
+
+### 作業先を確認する
+
+Windows の PowerShell でディストリビューションの名前と `VERSION` が `2` であることを確認します。
+次の例では、一覧にある `Ubuntu-24.04` を起動します。名前が異なる場合は読み替えてください。
+
+```powershell
+wsl --list --verbose
+wsl --distribution Ubuntu-24.04
+```
+
+以降は Ubuntu の Bash で操作します。`echo "$WSL_DISTRO_NAME"` が起動した名前を表示することを確認してください。
+ghq は適用時に導入するため、先に Git で ghq の標準のディレクトリへ clone します。
+
+```bash
+sudo apt update
+sudo apt install git make curl
+git clone https://github.com/gkzz/dotfiles.git ~/ghq/github.com/gkzz/dotfiles
+cd ~/ghq/github.com/gkzz/dotfiles
+make setup
+```
+
+### Ubuntu の .bashrc を保護する
+
+Ubuntu が作成した `~/.bashrc` があると、`make install` が `refusing to overwrite existing files` で停止することがあります。
+ファイルがなければ、次の「適用して動作を確認する」へ進みます。
+
+```bash
+diff -u /etc/skel/.bashrc ~/.bashrc
+```
+
+比較に失敗した場合や `~/.bashrc` がシンボリックリンクの場合は、ここで止めてファイルやリンク先を確認してください。
+比較できた場合は、次のどちらか一方を実行します。退避先がすでにある場合は `backup` に別の名前を指定してください。
+
+#### 差分がない場合
+
+```bash
+backup=~/.bashrc.before-dotfiles
+if [ -f ~/.bashrc ] && [ ! -L ~/.bashrc ] &&
+   [ ! -e "$backup" ] && [ ! -L "$backup" ] &&
+   diff -u /etc/skel/.bashrc ~/.bashrc; then
+  mv -nT ~/.bashrc "$backup"
+else
+  echo "退避していません。元のファイルと退避先を確認してください。"
+fi
+```
+
+#### 独自の変更がある場合
+
+差分を読み、退避してよいことを確認してから実行してください。
+適用後に必要な設定だけを退避先から `~/.bashrc.local` に移せます。
+
+```bash
+backup=~/.bashrc.before-dotfiles
+if [ -f ~/.bashrc ] && [ ! -L ~/.bashrc ] &&
+   [ ! -e "$backup" ] && [ ! -L "$backup" ]; then
+  mv -nT ~/.bashrc "$backup"
+else
+  echo "退避していません。元のファイルと退避先を確認してください。"
+fi
+```
+
+### 適用して動作を確認する
+
+まず dry-run で変更予定を確認します。
+
+```bash
+make install
+```
+
+既存ファイルとの競合があれば、解消してから再実行してください。
+初回の dry-run で mise の trust 警告が出た例を確認しています。このときは手動で信頼設定を変えずに、適用後に警告が消えました。
+
+すでに Codex を利用している場合は、適用前に [Codex の設定をバックアップ](TROUBLESHOOTING.md#codex-settings-backup-and-restore)してください。
+`~/.codex/config.toml` にマージした設定は、解除後も残ります。
+
+dry-run が成功し、変更内容に問題がなければ、次のコマンドを順に実行します。
+
+```bash
+make install-apply
+make verify
+```
+
+`make verify` が終了コード 0 で完了し、未適用の項目がなければ、ログインシェルを起動し直します。
+
+```bash
+exec bash -l
+```
+
+ホームディレクトリで mise の警告が残っていないか確認します。
+`ghq list` に `github.com/gkzz/dotfiles` があれば、先ほどの clone を ghq が認識しています。
+
+```bash
+cd ~
+mise doctor
+ghq list
+```
+
+`~/.bashrc.local` と `~/.gitconfig.local` は導入後に用意できます。
+必要に応じて [Git と GitHub CLI の認証](GIT-CREDENTIAL-MANAGER.md)、[コミットの署名](https://docs.github.com/ja/authentication/managing-commit-signature-verification/signing-commits)を設定してください。
+コミットする前に [Docker とフックの動作](#docker)も確認してください。
+設定を取り外す場合は[解除と結果の確認](#uninstall)へ進みます。
+
 ## Getting Started
 
 macOS で Git と make を利用できない場合は、先に Command Line Tools を導入してください。
@@ -222,10 +328,24 @@ make verify-dotfiles # dotfile の状態を確認
 
 ## Uninstall
 
+[WSL2 の初回導入](#wsl2-ubuntu-2404)の例に従って clone した場合は、次のコマンドでリポジトリに戻ります。
+
+```bash
+cd ~/ghq/github.com/gkzz/dotfiles
+```
+
+リポジトリのルートで `make uninstall` の出力を確認し、問題がなければ解除します。
+解除の検証には `jq` が必要です。`command -v jq` で見つからない場合は、Ubuntu では `sudo apt install jq` で導入できます。
+
 ```bash
 make uninstall       # 解除内容を確認
 make uninstall-apply # 解除
+make verify-uninstalled
 ```
+
+`make verify-uninstalled` は管理対象のファイルと管理ブロックがすべて `missing` なら終了コード 0 で完了します。
+手動で退避した `~/.bashrc` は自動で復元されません。元に戻す場合は、解除の成功と `~/.bashrc` が存在しないことを確認してから、
+Ubuntu で `mv -nT ~/.bashrc.before-dotfiles ~/.bashrc` を実行します。退避名を変えた場合は読み替えてください。
 
 | 解除するもの | 残るもの |
 | --- | --- |
