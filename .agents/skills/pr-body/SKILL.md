@@ -13,6 +13,8 @@ Read `.github/pull_request_template.md` first and preserve its headings and orde
 
 Gather enough context from git, changed files, the existing PR when available, and known test or CI results. Do not invent verification results.
 
-Write the body primarily in Japanese while keeping the template's English headings unchanged. Keep bullets concrete and reviewer-relevant; use `- なし` for empty notes.
+Follow the repository’s language requirements for PR bodies. If none are specified, use the language of the template’s instructions or examples, falling back to its headings. Preserve the original headings even when the body uses a different language.
 
-Do not edit the remote PR body unless the user explicitly asks to apply it. When they do, use `gh pr edit --body-file` or an equivalent `gh` command, then verify the updated body with `gh pr view`.
+Keep bullets concrete and relevant to reviewers. For empty notes, translate `- None` into the language of the PR body.
+
+Do not edit the remote PR body unless the user explicitly asks to apply it. When they do, use `gh pr edit --body-file` or another `gh` command that updates the body. Then verify the updated body with `gh pr view`.
