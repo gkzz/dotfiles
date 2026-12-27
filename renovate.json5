@@ -7,13 +7,21 @@
     "github>gkzz/renovate-config:node-preset.json5",
   ],
 
-  // pnpm 本体は mise.toml/mise.lock だけで固定し、下記の JavaScript グループで更新する。
+  // pnpm は mise と textlint の Dockerfile で固定し、同じ PR で更新する。
   // devDependencies の更新には npm マネージャーを引き続き使用する。
   mise: {
     managerFilePatterns: ["/mise.toml$/"],
   },
 
   customManagers: [
+    {
+      customType: "regex",
+      managerFilePatterns: ["/^\\.config\\/textlint\\/Dockerfile$/"],
+      matchStrings: ["npm install --global --ignore-scripts pnpm@(?<currentValue>\\d+\\.\\d+\\.\\d+)\\s"],
+      depNameTemplate: "pnpm",
+      datasourceTemplate: "npm",
+      versioningTemplate: "npm",
+    },
     {
       customType: "regex",
       managerFilePatterns: ["/^git\\/hooks\\/pre-commit$/"],
@@ -75,7 +83,7 @@
       groupSlug: "mise-ai",
     },
     {
-      matchManagers: ["mise"],
+      matchManagers: ["mise", "custom.regex"],
       matchDepNames: ["pnpm", "biome"],
       groupName: "JavaScript tools",
       groupSlug: "mise-javascript",
