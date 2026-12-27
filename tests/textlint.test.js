@@ -55,11 +55,10 @@ function createCallerProject(t, label, sourceText) {
   return { cwd, skill, included };
 }
 
-function writeProjectMarkerRule(file) {
+function writeProjectMarkerRule(file, message = "project marker") {
   writeFileSync(
     file,
-    "module.exports = ({ Syntax, RuleError, report }) => ({ " +
-      "[Syntax.Str](node) { report(node, new RuleError('project marker')); } });\n",
+    `module.exports = ({ Syntax, RuleError, report }) => ({ [Syntax.Str](node) { report(node, new RuleError(${JSON.stringify(message)})); } });\n`,
   );
 }
 
@@ -220,6 +219,116 @@ describe("documentation lint integration", () => {
     const findings = lintWithSkill(cwd, skill, "en", 1, "./keep article.md");
     assert.equal(findings[0].messages[0].ruleId, "project-marker");
     assert.equal(findings[0].messages[0].message, "project marker");
+  });
+
+  for (const exportsMap of [undefined, { ".": "./check.cjs" }]) {
+    it(`prefers ./rules/check.cjs over node_modules/rules with exports ${exportsMap ? "restricted" : "unrestricted"}`, (t) => {
+      const { cwd, skill, included } = createCallerProject(t, "same rule path", "A short sentence is clear.\n");
+      const localRule = path.join(cwd, "rules/check.cjs");
+      const packageDirectory = path.join(cwd, "node_modules/rules");
+      mkdirSync(path.dirname(localRule), { recursive: true });
+      mkdirSync(packageDirectory, { recursive: true });
+      writeProjectMarkerRule(localRule, "local rule");
+      writeProjectMarkerRule(path.join(packageDirectory, "check.cjs"), "package rule");
+      writeFileSync(
+        path.join(packageDirectory, "package.json"),
+        JSON.stringify({
+          name: "rules",
+          main: "check.cjs",
+          ...(exportsMap ? { exports: exportsMap } : {}),
+        }),
+      );
+      writeFileSync(path.join(cwd, ".textlintrc.json"), '{"rules":{"./rules/check.cjs":true}}');
+      writeFileSync(included, "A short sentence is clear.\n");
+
+      const findings = lintWithSkill(cwd, skill, "en", 1, "./keep article.md");
+      assert.equal(findings[0].messages[0].message, "local rule");
+    });
+  }
+
+  it("does not resolve a missing relative rule through a same-named node_modules package", (t) => {
+    const { cwd, skill, included } = createCallerProject(t, "missing local rule", "A short sentence is clear.\n");
+    const packageDirectory = path.join(cwd, "node_modules/rules");
+    mkdirSync(packageDirectory, { recursive: true });
+    writeProjectMarkerRule(path.join(packageDirectory, "check.cjs"), "package rule");
+    writeFileSync(
+      path.join(packageDirectory, "package.json"),
+      '{"name":"rules","main":"check.cjs"}',
+    );
+    writeFileSync(path.join(cwd, ".textlintrc.json"), '{"rules":{"./rules/check.cjs":true}}');
+    writeFileSync(included, "A short sentence is clear.\n");
+
+    const result = runTextlint(
+      "/bin/bash",
+      ["-p", path.join(skill, "scripts/lint-en.sh"), "./keep article.md"],
+      { cwd, env: isolatedEnvironment(cwd) },
+    );
+    assert.ifError(result.error);
+    assert.notEqual(result.status, 0);
+    assert.doesNotMatch(result.stdout, /package rule/);
+    assert.match(result.stdout + result.stderr, /check\.cjs|not found|Failed to load|No rules found/i);
+  });
+
+  it("prefers .cjs over .json and package.json textlint, then .json over package.json", (t) => {
+    const { cwd, skill, included } = createCallerProject(t, "config precedence", "A short sentence is clear.\n");
+    writeProjectMarkerRule(path.join(cwd, "cjs-marker.cjs"), "cjs config");
+    writeProjectMarkerRule(path.join(cwd, "json-marker.cjs"), "json config");
+    writeProjectMarkerRule(path.join(cwd, "package-marker.cjs"), "package config");
+    writeFileSync(
+      path.join(cwd, ".textlintrc.cjs"),
+      'module.exports = { rules: { "./cjs-marker.cjs": true } };\n',
+    );
+    writeFileSync(
+      path.join(cwd, ".textlintrc.json"),
+      '{"rules":{"./json-marker.cjs":true}}',
+    );
+    writeFileSync(
+      path.join(cwd, "package.json"),
+      '{"textlint":{"rules":{"./package-marker.cjs":true}}}',
+    );
+    writeFileSync(included, "A short sentence is clear.\n");
+
+    const runAndReadMessage = () =>
+      lintWithSkill(cwd, skill, "en", 1, "./keep article.md")[0].messages[0].message;
+    assert.equal(runAndReadMessage(), "cjs config");
+    rmSync(path.join(cwd, ".textlintrc.cjs"));
+    assert.equal(runAndReadMessage(), "json config");
+    rmSync(path.join(cwd, ".textlintrc.json"));
+    assert.equal(runAndReadMessage(), "package config");
+
+    writeFileSync(
+      path.join(cwd, ".textlintrc.json"),
+      '{"rules":{"./json-marker.cjs":true}}',
+    );
+    writeFileSync(path.join(cwd, ".textlintrc.cjs"), "module.exports = { invalid syntax;\n");
+    const malformed = runTextlint(
+      "/bin/bash",
+      ["-p", path.join(skill, "scripts/lint-en.sh"), "./keep article.md"],
+      { cwd, env: isolatedEnvironment(cwd) },
+    );
+    assert.ifError(malformed.error);
+    assert.notEqual(malformed.status, 0);
+    assert.doesNotMatch(malformed.stdout, /package config|json config/);
+  });
+
+  it("uses dotfiles rules for a child project without config, ignoring parent config", (t) => {
+    const { cwd: parent } = createCallerProject(t, "parent config only", "A short sentence is clear.\n");
+    installProjectMarkerRule(parent);
+    writeFileSync(path.join(parent, ".textlintrc.json"), '{"rules":{"project-marker":true}}');
+    const child = path.join(parent, "child");
+    mkdirSync(child);
+    const skill = path.join(child, "skill");
+    symlinkSync(path.join(repositoryRoot, ".agents/skills/textlint"), skill, "dir");
+    writeFileSync(path.join(child, ".textlintignore"), "skip.md\n");
+    const article = path.join(child, "keep article.md");
+    writeFileSync(
+      article,
+      "In order to improve writing, authors should use clear words that readers can understand easily.\n",
+    );
+
+    const findings = lintWithSkill(child, skill, "en", 1, "./keep article.md");
+    assert.ok(findings[0].messages.some((message) => message.ruleId === "write-good"));
+    assert.ok(findings[0].messages.every((message) => message.ruleId !== "project-marker"));
   });
 
   it("reports an invalid caller config instead of silently falling back", (t) => {
