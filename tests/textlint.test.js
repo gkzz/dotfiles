@@ -36,6 +36,7 @@ function isolatedEnvironment(cwd, extra = {}) {
     MISE_CACHE_DIR: process.env.MISE_CACHE_DIR,
     MISE_STATE_DIR: process.env.MISE_STATE_DIR,
     MISE_CONFIG_DIR: process.env.MISE_CONFIG_DIR,
+    MISE_TRUSTED_CONFIG_PATHS: repositoryRoot,
     MISE_NODE_VERSION: "18.0.0",
     ...extra,
   };
@@ -51,9 +52,24 @@ function createCallerProject(t, label, sourceText) {
   writeFileSync(path.join(cwd, "skip.md"), sourceText);
   // Fail if the launcher resolves node from the caller's PATH.
   writeFileSync(path.join(cwd, "node"), "#!/bin/sh\nexit 87\n", { mode: 0o755 });
-  // A caller's textlint config must not replace the skill's selected rules.
-  writeFileSync(path.join(cwd, ".textlintrc.json"), '{"rules":{"missing-rule":true}}');
   return { cwd, skill, included };
+}
+
+function writeProjectMarkerRule(file, message = "project marker") {
+  writeFileSync(
+    file,
+    `module.exports = ({ Syntax, RuleError, report }) => ({ [Syntax.Str](node) { report(node, new RuleError(${JSON.stringify(message)})); } });\n`,
+  );
+}
+
+function installProjectMarkerRule(cwd) {
+  const ruleDirectory = path.join(cwd, "node_modules/textlint-rule-project-marker");
+  mkdirSync(ruleDirectory, { recursive: true });
+  writeFileSync(
+    path.join(ruleDirectory, "package.json"),
+    '{"name":"textlint-rule-project-marker","main":"index.cjs"}',
+  );
+  writeProjectMarkerRule(path.join(ruleDirectory, "index.cjs"));
 }
 
 // In the Codex Linux sandbox, spawnSync pipes can report EPERM or lose JSON
@@ -131,6 +147,215 @@ describe("documentation lint integration", () => {
     assert.deepEqual(findings.map((item) => item.filePath), [realpathSync(included)]);
     assert.match(findings[0].messages[0].ruleId, /ja-no-redundant-expression/);
     assert.equal(readFileSync(included, "utf8"), article);
+  });
+
+  it("uses a project .textlintrc.json and its local rule while keeping the project's ignore file", (t) => {
+    const { cwd, skill, included } = createCallerProject(t, "project config", "A short sentence is clear.\n");
+    installProjectMarkerRule(cwd);
+    writeFileSync(path.join(cwd, ".textlintrc.json"), '{"rules":{"project-marker":true}}');
+
+    const skipped = lintWithSkill(cwd, skill, "en", 0, "./skip.md");
+    assert.deepEqual(skipped, []);
+    writeFileSync(included, "A short sentence is clear.\n");
+    const findings = lintWithSkill(cwd, skill, "en", 1, "./keep article.md");
+    assert.equal(findings.length, 1);
+    assert.equal(findings[0].messages[0].ruleId, "project-marker");
+    assert.equal(findings[0].messages[0].message, "project marker");
+  });
+
+  it("uses the textlint field from the caller's package.json and its local rule", (t) => {
+    const { cwd, skill, included } = createCallerProject(t, "package config", "A short sentence is clear.\n");
+    installProjectMarkerRule(cwd);
+    writeFileSync(
+      path.join(cwd, "package.json"),
+      '{"textlint":{"rules":{"project-marker":true}}}',
+    );
+    writeFileSync(included, "A short sentence is clear.\n");
+
+    const findings = lintWithSkill(cwd, skill, "en", 1, "./keep article.md");
+    assert.equal(findings[0].messages[0].ruleId, "project-marker");
+    assert.equal(findings[0].messages[0].message, "project marker");
+  });
+
+  it("loads a rule file referenced by a relative path from the project config", (t) => {
+    const { cwd, skill, included } = createCallerProject(t, "relative rule", "A short sentence is clear.\n");
+    writeProjectMarkerRule(path.join(cwd, "marker.cjs"));
+    writeFileSync(path.join(cwd, ".textlintrc.json"), '{"rules":{"./marker.cjs":true}}');
+    writeFileSync(included, "A short sentence is clear.\n");
+
+    const findings = lintWithSkill(cwd, skill, "en", 1, "./keep article.md");
+    assert.equal(findings[0].messages[0].ruleId, "./marker.cjs");
+    assert.equal(findings[0].messages[0].message, "project marker");
+  });
+
+  it("resolves a package.json textlint rule from a parent node_modules directory", (t) => {
+    const { cwd: parent } = createCallerProject(t, "parent module", "A short sentence is clear.\n");
+    const child = path.join(parent, "child");
+    mkdirSync(child);
+    const skill = path.join(child, "skill");
+    symlinkSync(path.join(repositoryRoot, ".agents/skills/textlint"), skill, "dir");
+    writeFileSync(path.join(child, ".textlintignore"), "skip.md\n");
+    const included = path.join(child, "keep article.md");
+    writeFileSync(included, "A short sentence is clear.\n");
+
+    installProjectMarkerRule(parent);
+    writeFileSync(
+      path.join(child, "package.json"),
+      '{"textlint":{"rules":{"project-marker":true}}}',
+    );
+
+    const findings = lintWithSkill(child, skill, "en", 1, "./keep article.md");
+    assert.equal(findings[0].messages[0].ruleId, "project-marker");
+    assert.equal(findings[0].messages[0].message, "project marker");
+  });
+
+  it("selects .textlintrc.json and ignores a .textlintrc.json.json neighbor", (t) => {
+    const { cwd, skill, included } = createCallerProject(t, "config suffix", "A short sentence is clear.\n");
+    installProjectMarkerRule(cwd);
+    writeFileSync(path.join(cwd, ".textlintrc.json"), '{"rules":{"project-marker":true}}');
+    writeFileSync(path.join(cwd, ".textlintrc.json.json"), '{"rules":{"missing-rule":true}}');
+    writeFileSync(included, "A short sentence is clear.\n");
+
+    const findings = lintWithSkill(cwd, skill, "en", 1, "./keep article.md");
+    assert.equal(findings[0].messages[0].ruleId, "project-marker");
+    assert.equal(findings[0].messages[0].message, "project marker");
+  });
+
+  for (const exportsMap of [undefined, { ".": "./check.cjs" }]) {
+    it(`prefers ./rules/check.cjs over node_modules/rules with exports ${exportsMap ? "restricted" : "unrestricted"}`, (t) => {
+      const { cwd, skill, included } = createCallerProject(t, "same rule path", "A short sentence is clear.\n");
+      const localRule = path.join(cwd, "rules/check.cjs");
+      const packageDirectory = path.join(cwd, "node_modules/rules");
+      mkdirSync(path.dirname(localRule), { recursive: true });
+      mkdirSync(packageDirectory, { recursive: true });
+      writeProjectMarkerRule(localRule, "local rule");
+      writeProjectMarkerRule(path.join(packageDirectory, "check.cjs"), "package rule");
+      writeFileSync(
+        path.join(packageDirectory, "package.json"),
+        JSON.stringify({
+          name: "rules",
+          main: "check.cjs",
+          ...(exportsMap ? { exports: exportsMap } : {}),
+        }),
+      );
+      writeFileSync(path.join(cwd, ".textlintrc.json"), '{"rules":{"./rules/check.cjs":true}}');
+      writeFileSync(included, "A short sentence is clear.\n");
+
+      const findings = lintWithSkill(cwd, skill, "en", 1, "./keep article.md");
+      assert.equal(findings[0].messages[0].message, "local rule");
+    });
+  }
+
+  it("does not resolve a missing relative rule through a same-named node_modules package", (t) => {
+    const { cwd, skill, included } = createCallerProject(t, "missing local rule", "A short sentence is clear.\n");
+    const packageDirectory = path.join(cwd, "node_modules/rules");
+    mkdirSync(packageDirectory, { recursive: true });
+    writeProjectMarkerRule(path.join(packageDirectory, "check.cjs"), "package rule");
+    writeFileSync(
+      path.join(packageDirectory, "package.json"),
+      '{"name":"rules","main":"check.cjs"}',
+    );
+    writeFileSync(path.join(cwd, ".textlintrc.json"), '{"rules":{"./rules/check.cjs":true}}');
+    writeFileSync(included, "A short sentence is clear.\n");
+
+    const result = runTextlint(
+      "/bin/bash",
+      ["-p", path.join(skill, "scripts/lint-en.sh"), "./keep article.md"],
+      { cwd, env: isolatedEnvironment(cwd) },
+    );
+    assert.ifError(result.error);
+    assert.notEqual(result.status, 0);
+    assert.doesNotMatch(result.stdout, /package rule/);
+    assert.match(result.stdout + result.stderr, /check\.cjs|not found|Failed to load|No rules found/i);
+  });
+
+  it("prefers .cjs over .json and package.json textlint, then .json over package.json", (t) => {
+    const { cwd, skill, included } = createCallerProject(t, "config precedence", "A short sentence is clear.\n");
+    writeProjectMarkerRule(path.join(cwd, "cjs-marker.cjs"), "cjs config");
+    writeProjectMarkerRule(path.join(cwd, "json-marker.cjs"), "json config");
+    writeProjectMarkerRule(path.join(cwd, "package-marker.cjs"), "package config");
+    writeFileSync(
+      path.join(cwd, ".textlintrc.cjs"),
+      'module.exports = { rules: { "./cjs-marker.cjs": true } };\n',
+    );
+    writeFileSync(
+      path.join(cwd, ".textlintrc.json"),
+      '{"rules":{"./json-marker.cjs":true}}',
+    );
+    writeFileSync(
+      path.join(cwd, "package.json"),
+      '{"textlint":{"rules":{"./package-marker.cjs":true}}}',
+    );
+    writeFileSync(included, "A short sentence is clear.\n");
+
+    const runAndReadMessage = () =>
+      lintWithSkill(cwd, skill, "en", 1, "./keep article.md")[0].messages[0].message;
+    assert.equal(runAndReadMessage(), "cjs config");
+    rmSync(path.join(cwd, ".textlintrc.cjs"));
+    assert.equal(runAndReadMessage(), "json config");
+    rmSync(path.join(cwd, ".textlintrc.json"));
+    assert.equal(runAndReadMessage(), "package config");
+
+    writeFileSync(
+      path.join(cwd, ".textlintrc.json"),
+      '{"rules":{"./json-marker.cjs":true}}',
+    );
+    writeFileSync(path.join(cwd, ".textlintrc.cjs"), "module.exports = { invalid syntax;\n");
+    const malformed = runTextlint(
+      "/bin/bash",
+      ["-p", path.join(skill, "scripts/lint-en.sh"), "./keep article.md"],
+      { cwd, env: isolatedEnvironment(cwd) },
+    );
+    assert.ifError(malformed.error);
+    assert.notEqual(malformed.status, 0);
+    assert.doesNotMatch(malformed.stdout, /package config|json config/);
+  });
+
+  it("uses dotfiles rules for a child project without config, ignoring parent config", (t) => {
+    const { cwd: parent } = createCallerProject(t, "parent config only", "A short sentence is clear.\n");
+    installProjectMarkerRule(parent);
+    writeFileSync(path.join(parent, ".textlintrc.json"), '{"rules":{"project-marker":true}}');
+    const child = path.join(parent, "child");
+    mkdirSync(child);
+    const skill = path.join(child, "skill");
+    symlinkSync(path.join(repositoryRoot, ".agents/skills/textlint"), skill, "dir");
+    writeFileSync(path.join(child, ".textlintignore"), "skip.md\n");
+    const article = path.join(child, "keep article.md");
+    writeFileSync(
+      article,
+      "In order to improve writing, authors should use clear words that readers can understand easily.\n",
+    );
+
+    const findings = lintWithSkill(child, skill, "en", 1, "./keep article.md");
+    assert.ok(findings[0].messages.some((message) => message.ruleId === "write-good"));
+    assert.ok(findings[0].messages.every((message) => message.ruleId !== "project-marker"));
+  });
+
+  it("reports an invalid caller config instead of silently falling back", (t) => {
+    const { cwd, skill, included } = createCallerProject(t, "broken project config", "A short sentence is clear.\n");
+    writeFileSync(path.join(cwd, ".textlintrc.json"), "{ invalid json");
+    writeFileSync(included, "A short sentence is clear.\n");
+    const result = runTextlint(
+      "/bin/bash",
+      ["-p", path.join(skill, "scripts/lint-en.sh"), "./keep article.md"],
+      { cwd, env: isolatedEnvironment(cwd) },
+    );
+    assert.ifError(result.error);
+    assert.notEqual(result.status, 0);
+    assert.match(result.stdout + result.stderr, /config|JSON|parse|no rules/i);
+  });
+
+  it("uses dotfiles rules when --dotfiles is specified", (t) => {
+    const { cwd, skill, included } = createCallerProject(t, "explicit dotfiles", "A short sentence is clear.\n");
+    installProjectMarkerRule(cwd);
+    writeFileSync(path.join(cwd, ".textlintrc.json"), '{"rules":{"project-marker":true}}');
+    writeFileSync(
+      included,
+      "In order to improve writing, authors should use clear words that readers can understand easily.\n",
+    );
+    const findings = lintWithSkill(cwd, skill, "en", 1, "--dotfiles", "./keep article.md");
+    assert.ok(findings[0].messages.some((message) => message.ruleId === "write-good"));
+    assert.ok(findings[0].messages.every((message) => message.ruleId !== "project-marker"));
   });
 
   it("accepts an explicit ignore path before the target files", (t) => {
