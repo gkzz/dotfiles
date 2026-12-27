@@ -7,7 +7,6 @@ import {
   copyFileSync,
   mkdtempSync,
   readFileSync,
-  rmdirSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
@@ -456,35 +455,44 @@ describe("task worktrees", () => {
     assert.equal(existsSync(index), false);
   });
 
-  it("requires manual marker removal after a branch conflict prevents checkout", (t) => {
+  it("rejects branch hierarchy conflicts before creating an incomplete marker", (t) => {
     const fixture = taskFixture(t);
     const git = (...args) => runCommand("git", ["-C", fixture.repo, ...args]);
-    const marker = path.join(fixture.repo, ".git", "worktree-issue-123.incomplete");
-    const target = `${fixture.repo}-issue-123`;
-    const create = () => invokeWorktreeCli(fixture, ["create", ".", "fix/issue-123"]);
+    const common = git("rev-parse", "--path-format=absolute", "--git-common-dir");
 
-    git("branch", "fix");
-    const before = git("worktree", "list", "--porcelain");
-    const failed = create();
-    assert.notEqual(failed.status, 0);
-    assert.equal(failed.stdout, "");
-    assert.ok(failed.stderr.includes(marker));
-    assert.ok(existsSync(marker));
-    assert.ok(!existsSync(target));
-    assert.equal(git("worktree", "list", "--porcelain"), before);
-    assert.equal(git("branch", "--list", "fix/issue-123"), "");
+    for (const [existing, requested] of [
+      ["docs", "docs/update-guide"],
+      ["docs/update-guide", "docs"],
+    ]) {
+      git("branch", existing, "origin/main");
+      const suffix = requested.includes("/") ? requested.split("/").at(-1) : requested;
+      const marker = path.join(common, `worktree-${suffix}.incomplete`);
+      const target = `${fixture.repo}-${suffix}`;
+      const result = invokeWorktreeCli(fixture, ["create", ".", requested]);
 
-    git("branch", "-m", "fix", "old-fix");
-    const blocked = create();
-    assert.notEqual(blocked.status, 0);
-    assert.ok(blocked.stderr.includes(marker));
-    assert.ok(!existsSync(target));
+      assert.notEqual(result.status, 0, `${existing} should conflict with ${requested}`);
+      assert.equal(result.stdout, "");
+      assert.ok(!existsSync(marker), `unexpected incomplete marker for ${requested}`);
+      assert.ok(!existsSync(target));
+      git("branch", "-D", existing);
+    }
+  });
 
-    rmdirSync(marker);
-    const retried = create();
-    assert.equal(retried.status, 0, retried.stderr);
-    assert.equal(retried.stdout, `${target}\n`);
+  it("rejects HEAD before creating a marker and accepts fix/HEAD", (t) => {
+    const fixture = taskFixture(t);
+    const common = runCommand("git", ["-C", fixture.repo, "rev-parse", "--path-format=absolute", "--git-common-dir"]);
+    const marker = path.join(common, "worktree-HEAD.incomplete");
+    const invalid = invokeWorktreeCli(fixture, ["create", ".", "HEAD"]);
+    assert.notEqual(invalid.status, 0);
+    assert.equal(invalid.stdout, "");
     assert.ok(!existsSync(marker));
+    assert.ok(!existsSync(`${fixture.repo}-HEAD`));
+
+    const target = `${fixture.repo}-HEAD`;
+    const valid = invokeWorktreeCli(fixture, ["create", ".", "fix/HEAD"]);
+    assert.equal(valid.status, 0, valid.stderr);
+    assert.equal(valid.stdout, `${target}\n`);
+    assert.equal(runCommand("git", ["-C", target, "branch", "--show-current"]), "fix/HEAD");
   });
 
   it("rejects failed post-checkout worktrees on first create, retry, and path while preserving hook changes", (t) => {
@@ -563,18 +571,25 @@ describe("task worktrees", () => {
     assert.equal(reused.status, 0, reused.stderr);
     assert.equal(reused.stdout, `${target}\n`);
     assert.equal(runCommand("git", ["-C", target, "branch", "--show-current"]), "fix/issue-123");
+    assert.equal(invokeWorktreeCli(fixture, ["path", ".", "fix/issue-123"]).stdout, `${target}\n`);
 
     const mismatch = invokeWorktreeCli(fixture, ["create", "vee", "feat/issue-123"]);
     assert.notEqual(mismatch.status, 0);
   });
 
-  it("continues to accept an explicit legacy task branch name", (t) => {
+  it("reuses an explicit legacy task branch name and preserves its changes", (t) => {
     const fixture = taskFixture(t);
     const target = `${fixture.repo}-issue-123`;
     const created = invokeWorktreeCli(fixture, ["create", "vee", "task/issue-123"]);
     assert.equal(created.status, 0, created.stderr);
     assert.equal(created.stdout, `${target}\n`);
     assert.equal(runCommand("git", ["-C", target, "branch", "--show-current"]), "task/issue-123");
+    writeFileSync(path.join(target, "README.md"), "legacy branch changes\n");
+    const reused = invokeWorktreeCli(fixture, ["create", "vee", "task/issue-123"]);
+    assert.equal(reused.status, 0, reused.stderr);
+    assert.equal(reused.stdout, `${target}\n`);
+    assert.equal(readFileSync(path.join(target, "README.md"), "utf8"), "legacy branch changes\n");
+    assert.equal(invokeWorktreeCli(fixture, ["path", "vee", "task/issue-123"]).stdout, `${target}\n`);
   });
 
   it("moves for the legacy shell function while the command line create operation stays noninteractive", (t) => {
@@ -589,7 +604,7 @@ describe("task worktrees", () => {
 
   it("rejects invalid names, the reserved dev name, occupied sibling repositories, and lock collisions", (t) => {
     const fixture = taskFixture(t);
-    for (const task of ["", "dev", "Dev", "開発", "-issue-1", "../escape", "issue/123", "issue.123", "unknown/issue-1", "feat/issue/1"]) {
+    for (const task of ["", "dev", "Dev", "開発", "-issue-1", "../escape", "issue/123", "issue.123", "unknown/issue-1", "feat/issue/1", "feat/dev"]) {
       const invalid = invokeWorktreeCli(fixture, ["create", "vee", task]);
       assert.notEqual(invalid.status, 0, `accepted invalid task ${task}`);
       assert.equal(invalid.stdout, "");

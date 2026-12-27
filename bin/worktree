@@ -55,9 +55,17 @@ valid_task() {
 }
 
 create_worktree() {
-    local base
-    if [[ -n $branch ]] && git -C "$repo" show-ref --verify --quiet "refs/heads/$branch"; then
-        fail "Branch already exists without the expected worktree: $branch"
+    local base conflict
+    if [[ -n $branch ]]; then
+        # A literal for-each-ref pattern matches the branch and its descendants.
+        conflict="$(git -C "$repo" for-each-ref --count=1 --format='%(refname:strip=2)' "refs/heads/$branch")"
+        if [[ $conflict == "$branch" ]]; then
+            fail "Branch already exists without the expected worktree: $branch"
+        fi
+        if [[ $branch == */* ]] && git -C "$repo" show-ref --verify --quiet "refs/heads/${branch%%/*}"; then
+            conflict=${branch%%/*}
+        fi
+        [[ -z $conflict ]] || fail "Cannot create branch $branch: conflicting local branch $conflict"
     fi
     git -C "$repo" fetch origin
     base="$(git -C "$repo" symbolic-ref -q refs/remotes/origin/HEAD)" || base=refs/remotes/origin/main
@@ -92,6 +100,8 @@ if [[ $# == 3 ]]; then
         esac
     fi
     valid_task "$suffix" || fail "Invalid task (dev is reserved): $suffix"
+    git check-ref-format --branch "$branch" >/dev/null 2>&1 ||
+        fail "Invalid branch name: $branch"
 fi
 
 # Git directory overrides can redirect operations away from the selected repo.
