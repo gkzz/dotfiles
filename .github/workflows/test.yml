@@ -162,24 +162,10 @@ jobs:
           dirname "$go_bin" >> "$GITHUB_PATH"
 
       - name: Compare dependency declarations and replay the report
-        id: vee
         uses: gkzz/vee/.github/actions/vee-diff@main
         with:
+          job-summary: 'true'
           mise-min-version: 'true'
-
-      - name: Summarize vee trial
-        if: ${{ !cancelled() }}
-        env:
-          OUTCOME: ${{ steps.vee.outcome }}
-          DIFF_STATUS: ${{ steps.vee.outputs.diff-status || 'skipped' }}
-          SHOW_STATUS: ${{ steps.vee.outputs.show-status || 'skipped' }}
-        run: |
-          {
-            echo '### vee trial'
-            echo "- Action: $OUTCOME"
-            echo "- diff: $DIFF_STATUS"
-            echo "- show: $SHOW_STATUS"
-          } >> "$GITHUB_STEP_SUMMARY"
 
   vee-pnpm-experimental:
     if: >-
