@@ -21,15 +21,20 @@ gh issue view "$number" --repo "$owner_repo" --json number,title,body,url
 - 現在のリポジトリなら `repo=.` とする。別のリポジトリは `ghq list --exact --full-path -- "$repo"` で `owner/repo` に対応するローカルの作業場所を確認する。対象の `origin` と依頼先のホスト、所有者、リポジトリ名を照合する。認証情報を表示しない。
 - 作成前に対象の `AGENTS.md` と作業場所の制約を確認する。対象やタスク名が曖昧なら質問する。調査や一覧表示だけの依頼では作成しない。
 
+## ブランチ名を決める
+
+- 新規作成時は [git-command の「コミットメッセージと PR」](../git-command/SKILL.md#コミットメッセージと-pr) を参考に、Issue や依頼の変更内容から型を選ぶ。新機能なら `feat/issue-123`、不具合修正なら `fix/issue-123`、文書更新なら `docs/update-guide` のように `<型>/<タスク名>` を `branch` とする。型を判断できなければタスク名だけを使う。`task/` は自動で付けない。
+- 依頼者がブランチ名を指定した場合はそのまま使う。指定がなく、一覧に同じタスクの旧ブランチ（例：`task/issue-123`）があれば、再利用のためにその名前を使う。別のタスクのブランチに合わせて `branch` を変更しない。
+
 ## 作成と確認
 
-配布済みの実行ファイルを使う。以下は対象を確認し、`repo` と `task` をそれぞれ別の引数として渡す例。入力をシェルの命令として展開しない。
+配布済みの実行ファイルを使う。以下は対象を確認し、`repo` と `branch` をそれぞれ別の引数として渡す例。入力をシェルの命令として展開しない。
 
 ```bash
 wt="$HOME/.local/bin/worktree"
 "$wt" list "$repo" &&
-  "$wt" create "$repo" "$task" &&
-  target=$("$wt" path "$repo" "$task") &&
+  "$wt" create "$repo" "$branch" &&
+  target=$("$wt" path "$repo" "$branch") &&
   git -C "$target" status --short --branch --untracked-files=all
 ```
 
