@@ -2,7 +2,7 @@
 set -eu
 
 usage() {
-    printf '%s\n' 'Usage: worktree create|path <repo|owner/repo|.> [task]' \
+    printf '%s\n' 'Usage: worktree create|path <repo|owner/repo|.> [[type/]task]' \
         '       worktree list <repo|owner/repo|.>' >&2
     exit 2
 }
@@ -83,9 +83,15 @@ esac
 suffix=dev
 branch=
 if [[ $# == 3 ]]; then
-    valid_task "$3" || fail "Invalid task (dev is reserved): $3"
-    suffix=$3
-    branch="task/$3"
+    branch=$3
+    suffix=${branch#*/}
+    if [[ $branch == */* ]]; then
+        case ${branch%%/*} in
+            feat|fix|docs|refactor|test|ci|chore|build|perf|style|revert|task) ;;
+            *) fail "Invalid branch type: ${branch%%/*}" ;;
+        esac
+    fi
+    valid_task "$suffix" || fail "Invalid task (dev is reserved): $suffix"
 fi
 
 # Git directory overrides can redirect operations away from the selected repo.

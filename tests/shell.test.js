@@ -442,7 +442,7 @@ describe("task worktrees", () => {
   it("rejects no-checkout worktrees without an index for create and path", (t) => {
     const fixture = taskFixture(t);
     const target = `${fixture.repo}-issue_1`;
-    runCommand("git", ["-C", fixture.repo, "worktree", "add", "--no-checkout", "-b", "task/issue_1", target, "origin/main"]);
+    runCommand("git", ["-C", fixture.repo, "worktree", "add", "--no-checkout", "-b", "issue_1", target, "origin/main"]);
     const index = runCommand("git", ["-C", target, "rev-parse", "--path-format=absolute", "--git-path", "index"]);
     assert.equal(existsSync(index), false);
 
@@ -461,9 +461,9 @@ describe("task worktrees", () => {
     const git = (...args) => runCommand("git", ["-C", fixture.repo, ...args]);
     const marker = path.join(fixture.repo, ".git", "worktree-issue-123.incomplete");
     const target = `${fixture.repo}-issue-123`;
-    const create = () => invokeWorktreeCli(fixture, ["create", ".", "issue-123"]);
+    const create = () => invokeWorktreeCli(fixture, ["create", ".", "fix/issue-123"]);
 
-    git("branch", "task");
+    git("branch", "fix");
     const before = git("worktree", "list", "--porcelain");
     const failed = create();
     assert.notEqual(failed.status, 0);
@@ -472,9 +472,9 @@ describe("task worktrees", () => {
     assert.ok(existsSync(marker));
     assert.ok(!existsSync(target));
     assert.equal(git("worktree", "list", "--porcelain"), before);
-    assert.equal(git("branch", "--list", "task/issue-123"), "");
+    assert.equal(git("branch", "--list", "fix/issue-123"), "");
 
-    git("branch", "-m", "task", "old-task");
+    git("branch", "-m", "fix", "old-fix");
     const blocked = create();
     assert.notEqual(blocked.status, 0);
     assert.ok(blocked.stderr.includes(marker));
@@ -519,7 +519,7 @@ describe("task worktrees", () => {
       const created = invokeWorktreeCli(fixture, ["create", "vee", task]);
       assert.equal(created.status, 0, created.stderr);
       assert.equal(created.stdout, `${target}\n`);
-      assert.equal(runCommand("git", ["-C", target, "branch", "--show-current"]), `task/${task}`);
+      assert.equal(runCommand("git", ["-C", target, "branch", "--show-current"]), task);
     }
 
     const paths = invokeWorktreeCli(fixture, ["list", "vee"]);
@@ -545,10 +545,36 @@ describe("task worktrees", () => {
     const reused = invokeWorktreeCli(fixture, ["create", "vee", "issue-123"]);
     assert.equal(reused.status, 0, reused.stderr);
     assert.equal(reused.stdout.trim(), target);
-    assert.equal(runCommand("git", ["-C", target, "branch", "--show-current"]), "task/issue-123");
+    assert.equal(runCommand("git", ["-C", target, "branch", "--show-current"]), "issue-123");
     assert.equal(runCommand("git", ["-C", target, "show", ":README.md"]), "staged version");
     assert.equal(readFileSync(path.join(target, "README.md"), "utf8"), "unstaged version\n");
     assert.equal(readFileSync(path.join(target, "untracked.txt"), "utf8"), "untracked version\n");
+  });
+
+  it("uses a Conventional Commits type as the branch prefix and reuses the matching typed branch", (t) => {
+    const fixture = taskFixture(t);
+    const target = `${fixture.repo}-issue-123`;
+    const created = invokeWorktreeCli(fixture, ["create", "vee", "fix/issue-123"]);
+    assert.equal(created.status, 0, created.stderr);
+    assert.equal(created.stdout, `${target}\n`);
+    assert.equal(runCommand("git", ["-C", target, "branch", "--show-current"]), "fix/issue-123");
+
+    const reused = invokeWorktreeCli(fixture, ["create", "vee", "fix/issue-123"]);
+    assert.equal(reused.status, 0, reused.stderr);
+    assert.equal(reused.stdout, `${target}\n`);
+    assert.equal(runCommand("git", ["-C", target, "branch", "--show-current"]), "fix/issue-123");
+
+    const mismatch = invokeWorktreeCli(fixture, ["create", "vee", "feat/issue-123"]);
+    assert.notEqual(mismatch.status, 0);
+  });
+
+  it("continues to accept an explicit legacy task branch name", (t) => {
+    const fixture = taskFixture(t);
+    const target = `${fixture.repo}-issue-123`;
+    const created = invokeWorktreeCli(fixture, ["create", "vee", "task/issue-123"]);
+    assert.equal(created.status, 0, created.stderr);
+    assert.equal(created.stdout, `${target}\n`);
+    assert.equal(runCommand("git", ["-C", target, "branch", "--show-current"]), "task/issue-123");
   });
 
   it("moves for the legacy shell function while the command line create operation stays noninteractive", (t) => {
@@ -563,7 +589,7 @@ describe("task worktrees", () => {
 
   it("rejects invalid names, the reserved dev name, occupied sibling repositories, and lock collisions", (t) => {
     const fixture = taskFixture(t);
-    for (const task of ["", "dev", "Dev", "開発", "-issue-1", "../escape", "issue/123", "issue.123"]) {
+    for (const task of ["", "dev", "Dev", "開発", "-issue-1", "../escape", "issue/123", "issue.123", "unknown/issue-1", "feat/issue/1"]) {
       const invalid = invokeWorktreeCli(fixture, ["create", "vee", task]);
       assert.notEqual(invalid.status, 0, `accepted invalid task ${task}`);
       assert.equal(invalid.stdout, "");
@@ -590,17 +616,17 @@ describe("task worktrees", () => {
   it("rejects a task branch already checked out elsewhere without deleting the existing worktree", (t) => {
     const fixture = taskFixture(t);
     const existing = path.join(fixture.root, "existing-issue-123");
-    runCommand("git", ["-C", fixture.repo, "worktree", "add", "-b", "task/issue-123", existing, "origin/main"]);
+    runCommand("git", ["-C", fixture.repo, "worktree", "add", "-b", "issue-123", existing, "origin/main"]);
     const result = invokeWorktreeCli(fixture, ["create", "vee", "issue-123"]);
     assert.notEqual(result.status, 0);
     assert.equal(result.stdout, "");
-    assert.equal(runCommand("git", ["-C", existing, "branch", "--show-current"]), "task/issue-123");
+    assert.equal(runCommand("git", ["-C", existing, "branch", "--show-current"]), "issue-123");
     assert.equal(existsSync(`${fixture.repo}-issue-123`), false);
   });
 
   it("rejects an existing task branch when the expected target worktree is absent", (t) => {
     const fixture = taskFixture(t);
-    runCommand("git", ["-C", fixture.repo, "branch", "task/issue-123", "origin/main"]);
+    runCommand("git", ["-C", fixture.repo, "branch", "issue-123", "origin/main"]);
     const result = invokeWorktreeCli(fixture, ["create", "vee", "issue-123"]);
     assert.notEqual(result.status, 0);
     assert.equal(result.stdout, "");
@@ -612,7 +638,7 @@ describe("task worktrees", () => {
     const fixture = taskFixture(t);
     const target = `${fixture.repo}-issue-123`;
     assert.equal(invokeWorktreeCli(fixture, ["create", "vee", "issue-123"]).status, 0);
-    runCommand("git", ["-C", target, "switch", "-c", "task/other"]);
+    runCommand("git", ["-C", target, "switch", "-c", "other"]);
     const retry = invokeWorktree(fixture, ["create", "vee", "issue-123"]);
     assert.notEqual(retry.status, 0);
     assert.equal(retry.stdout, `cwd=${fixture.repo}\n`);
@@ -620,6 +646,6 @@ describe("task worktrees", () => {
     assert.notEqual(result.status, 0);
     assert.equal(result.stdout, "");
     assert.notEqual(result.stderr, "");
-    assert.equal(runCommand("git", ["-C", target, "branch", "--show-current"]), "task/other");
+    assert.equal(runCommand("git", ["-C", target, "branch", "--show-current"]), "other");
   });
 });
