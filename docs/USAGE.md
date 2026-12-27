@@ -256,6 +256,27 @@ worktree path vee issue-123
 target="$(~/.local/bin/worktree create . issue-123)" && git -C "$target" status -sb
 ```
 
+#### Issue やタスクを指定して作業先を準備する
+
+[prepare-worktree](../.agents/skills/prepare-worktree/SKILL.md) と `~/.local/bin/worktree` の配布後は、次のように依頼できます。
+番号だけなら現在のリポジトリを使います。別のリポジトリの Issue は URL で指定します。
+
+```text
+$prepare-worktree #123
+$prepare-worktree https://github.com/gkzz/vee/issues/123
+Issue #123 の作業場所を準備して
+gkzz/vee のタスク docs-update の作業場所を準備して
+```
+
+実在する Issue に置き換えてください。Issue の例ではタスク名が `issue-123`、ブランチが `task/issue-123` になります。
+報告された絶対パス、ブランチ、未追跡を含む変更状態を確認し、表示された移動と起動のコマンドを自分で実行します。
+
+動作確認には信頼できる検証用リポジトリを使います。
+
+1. 番号と URL で同じ Issue を順に指定し、`worktree path . issue-123` の結果と報告されたパスが一致することを確認します。コマンドは対象リポジトリで実行します。
+2. 作業先に未追跡ファイルと追跡済みファイルの変更を用意して再度依頼します。同じ作業先で変更が保持され、報告が `git status --short --branch --untracked-files=all` と一致することを確認します。
+3. Issue のないタスクでも準備できることを確認します。調査だけの依頼と予約名 `dev` の指定では、`worktree list .` の一覧が変わらず、実装も始まらないことを確認します。
+
 #### 作成に失敗した場合
 
 `git worktree add` が失敗すると、Git に登録されていてもファイルの展開やフックの処理が終わっていない場合があります。
