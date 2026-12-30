@@ -165,7 +165,7 @@ jobs:
         uses: gkzz/vee/.github/actions/vee-diff@main
         with:
           job-summary: 'true'
-          mise-min-version: 'true'
+          config-path: .veerc.json
 
   vee-pnpm-experimental:
     if: >-
