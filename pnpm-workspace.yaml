@@ -5,4 +5,4 @@ overrides:
   # and pnpm audit passes without it. See GHSA-qxr8-q827-836c.
   'textlint@16>glob': 14.0.6
   # Manage minimatch updates through Renovate's Dependency Dashboard.
-  'glob@14>minimatch': 11.0.10
+  'glob@14>minimatch': 11.0.25
