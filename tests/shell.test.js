@@ -250,20 +250,70 @@ function createCleanupFixture(t, response = "MERGED\tfalse\tfeat/cleanup\tdeadbe
   runCommand("git", ["-C", target, "commit", "--allow-empty", "-m", "cleanup branch"]);
   const sha = runCommand("git", ["-C", target, "rev-parse", "HEAD"]);
   const gh = path.join(fixture.bin, "gh");
-  writeFileSync(gh, '#!/bin/sh\nprintf "%s\\0" "$@" > "$GH_ARGS_FILE"\n[ "$GH_RESPONSE" != __fail ] || exit 1\nprintf "%s\\n" "$GH_RESPONSE"\n', { mode: 0o755 });
-  return { ...fixture, target, sha, ghArgsFile: path.join(fixture.root, "gh-args"), response: response.replace("deadbeef", sha) };
+  writeFileSync(gh, `#!/bin/sh
+printf "%s\\0" "$@" > "$GH_ARGS_FILE"
+set -e
+case "$GH_ACTION" in
+  tracked) printf 'changed\\n' > "$GH_TARGET/README.md" ;;
+  untracked) printf 'added\\n' > "$GH_TARGET/untracked.txt" ;;
+  ignored) printf 'ignored\\n' > "$GH_TARGET/ignored.txt" ;;
+  head) git -C "$GH_TARGET" -c core.hooksPath=/dev/null -c commit.gpgsign=false commit --quiet --allow-empty -m 'changed during cleanup' ;;
+  branch) git -C "$GH_TARGET" -c core.hooksPath=/dev/null switch -c feat/other ;;
+  marker) mkdir -- "$GH_MARKER" ;;
+esac
+[ "$GH_RESPONSE" != __fail ] || exit 1
+printf "%s\\n" "$GH_RESPONSE"
+`, { mode: 0o755 });
+  const common = runCommand("git", ["-C", fixture.repo, "rev-parse", "--path-format=absolute", "--git-common-dir"]);
+  return { ...fixture, target, sha, marker: path.join(common, "worktree-cleanup.incomplete"), ghArgsFile: path.join(fixture.root, "gh-args"), response: response.replace("deadbeef", sha) };
 }
 
-function invokeCleanup(fixture, apply = false, cwd = fixture.repo) {
+function invokeCleanup(fixture, apply = false, cwd = fixture.repo, action = "") {
   const script = path.join(repo, "bin/worktree");
   return spawnSync(script, ["cleanup", ".", ...(apply ? ["--apply"] : [])], {
     cwd,
-    env: { ...worktreeEnvironment(fixture), GH_RESPONSE: fixture.response, GH_ARGS_FILE: fixture.ghArgsFile },
+    env: { ...worktreeEnvironment(fixture), GH_RESPONSE: fixture.response, GH_ARGS_FILE: fixture.ghArgsFile, GH_TARGET: fixture.target, GH_MARKER: fixture.marker, GH_ACTION: action },
     encoding: "utf8",
   });
 }
 
 describe("worktree cleanup", () => {
+  for (const flag of ["assume-unchanged", "skip-worktree"]) {
+    it(`preserves edits hidden by ${flag} in preview and apply`, (t) => {
+      const fixture = createCleanupFixture(t);
+      const git = (...args) => runCommand("git", ["-C", fixture.target, ...args]);
+      git("update-index", `--${flag}`, "README.md");
+      const index = git("ls-files", "-v");
+      const file = path.join(fixture.target, "README.md");
+      writeFileSync(file, "local edit\n");
+      assert.equal(git("status", "--porcelain"), "");
+
+      for (const apply of [false, true]) {
+        const result = invokeCleanup(fixture, apply);
+        assert.equal(result.status, 0, result.stderr);
+        assert.equal(result.stdout, "");
+        assert.ok(!existsSync(fixture.ghArgsFile));
+        assert.equal(readFileSync(file, "utf8"), "local edit\n");
+        assert.equal(git("ls-files", "-v"), index);
+      }
+    });
+  }
+
+  it("skips the checkout if listing the index fails", (t) => {
+    const fixture = createCleanupFixture(t);
+    writeFileSync(path.join(fixture.bin, "git"), `#!/bin/sh
+if [ "$3" = ls-files ]; then
+  printf 'H README.md\\0'
+  exit 1
+fi
+PATH="\${PATH#*:}" exec git "$@"
+`, { mode: 0o755 });
+    const result = invokeCleanup(fixture, true);
+    assert.equal(result.status, 0, result.stderr);
+    assert.ok(!existsSync(fixture.ghArgsFile));
+    assert.ok(existsSync(fixture.target));
+  });
+
   it("lists merged worktrees as candidates by default", (t) => {
     const fixture = createCleanupFixture(t);
     const result = invokeCleanup(fixture);
@@ -316,6 +366,22 @@ describe("worktree cleanup", () => {
     const result = invokeCleanup(fixture, true);
     assert.equal(result.status, 0, result.stderr);
     assert.ok(existsSync(fixture.target));
+  });
+
+  it("rechecks worktree state after the PR lookup before removing it", (t) => {
+    for (const action of ["tracked", "untracked", "ignored", "head", "branch", "marker"]) {
+      const fixture = createCleanupFixture(t);
+      if (action === "ignored") {
+        runCommand("git", ["-C", fixture.repo, "config", "core.excludesFile", path.join(fixture.root, "ignore")]);
+        writeFileSync(path.join(fixture.root, "ignore"), "ignored.txt\n");
+      }
+      const result = invokeCleanup(fixture, true, fixture.repo, action);
+      assert.equal(result.status, 1, `${action}: ${result.stderr}`);
+      assert.match(result.stderr, action === "marker" ? /Incomplete checkout/ : /Checkout changed/);
+      assert.ok(existsSync(fixture.target), `${action} worktree was removed`);
+      if (action === "head") assert.notEqual(runCommand("git", ["-C", fixture.target, "rev-parse", "HEAD"]), fixture.sha);
+      if (action === "branch") assert.equal(runCommand("git", ["-C", fixture.target, "branch", "--show-current"]), "feat/other");
+    }
   });
 
   it("skips unmerged, mismatched, or unverifiable PR results", (t) => {

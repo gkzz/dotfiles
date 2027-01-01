@@ -275,6 +275,8 @@ worktree cleanup . --apply
 
 メイン、実行中のディレクトリを含む worktree、detached HEAD、ロック中や作成途中の worktree は除外します。
 変更や未追跡ファイルがある場合も除外します。`.gitignore` で無視したファイルも含みます。
+追跡ファイルに `assume-unchanged` または `skip-worktree` が設定されていると、Git が変更を見落とすことがあります。
+どちらかのフラグがある worktree は、ファイルの内容にかかわらず除外します。フラグは解除しません。
 `--apply` は候補を再検索し、順番に `git worktree remove` を実行します。途中で失敗しても削除済みのディレクトリは復元しません。
 ローカルとリモートのブランチは残ります。同じブランチで作業を再開するには `git worktree add <パス> <ブランチ名>` を使います。
 

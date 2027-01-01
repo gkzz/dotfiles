@@ -62,6 +62,15 @@ valid_type() {
     esac
 }
 
+# Only ordinary tracked entries (H) are safe. S and lowercase tags can
+# hide edits from both git status and git worktree remove.
+check_index_entries() {
+    local entry
+    while IFS= read -r -d '' entry; do
+        [[ $entry == "H "* ]] || return 1
+    done
+}
+
 clean_checkout() {
     local changes admin state
     registered_worktree "$repo" "$target" || return 1
@@ -72,6 +81,8 @@ clean_checkout() {
     for state in index.lock MERGE_HEAD CHERRY_PICK_HEAD REVERT_HEAD rebase-apply rebase-merge sequencer BISECT_LOG; do
         [[ ! -e $admin/$state ]] || return 1
     done
+    # cleanup_merged enables pipefail so a failed listing also rejects the checkout.
+    git -C "$target" ls-files -v -z | check_index_entries || return 1
     # Git worktree remove can discard ignored files, including local secrets.
     changes="$(git -C "$target" status --porcelain --ignored --untracked-files=all --ignore-submodules=none)" || return 1
     [[ -z $changes ]]
