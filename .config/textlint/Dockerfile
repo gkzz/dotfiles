@@ -1,7 +1,7 @@
 FROM node:24.23.0-bookworm-slim@sha256:f3690d9da7fcdea20facb2f14f08cbd0f6e442164d8b4bae44f11e850597b48f
 WORKDIR /opt/textlint
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
-RUN npm install --global --ignore-scripts pnpm@12.29.0 \
+RUN npm install --global --ignore-scripts pnpm@12.30.1 \
  && pnpm install --frozen-lockfile --ignore-scripts
 COPY .config/textlint/.textlintrc.*.json ./
 COPY .config/textlint/technical-target.cjs ./.config/textlint/
