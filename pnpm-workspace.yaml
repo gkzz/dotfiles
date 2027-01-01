@@ -3,6 +3,6 @@
 overrides:
   # Remove this override once textlint resolves a patched glob on its own
   # and pnpm audit passes without it. See GHSA-qxr8-q827-836c.
-  'textlint@16>glob': 14.0.6
+  'textlint@16>glob': 15.0.8
   # Manage minimatch updates through Renovate's Dependency Dashboard.
   'glob@14>minimatch': 11.0.25
