@@ -1,8 +1,4 @@
 # pnpm itself is managed by mise.toml/mise.lock; use mise exec -- pnpm.
-# GHSA-g3hv-75wg-m249: glob 14 supports the patched minimatch 11.
 overrides:
-  # Remove this override once textlint resolves a patched glob on its own
-  # and pnpm audit passes without it. See GHSA-qxr8-q827-836c.
-  'textlint@16>glob': 14.0.6
-  # Manage minimatch updates through Renovate's Dependency Dashboard.
-  'glob@14>minimatch': 11.0.25
+  # Remove when textlint accepts glob >=15.0.14 and pnpm audit passes.
+  'textlint@16>glob': 15.0.14
