@@ -16,6 +16,28 @@ permissions:
   contents: read
 
 jobs:
+  worktree-github:
+    name: Worktree cleanup with GitHub CLI
+    if: github.repository == 'gkzz/dotfiles'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install mise
+        # Use $/ so actions.lock also covers actions/cache inside setup-mise.
+        uses: $/.github/actions/setup-mise
+        with:
+          cache-installs: "false"
+      - name: Test cleanup against merged PR 172
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: make test-worktree-github
+
   checks:
     name: mise bootstrap dry-run and help (ubuntu-latest)
     runs-on: ubuntu-latest

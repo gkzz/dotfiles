@@ -259,6 +259,27 @@ worktree path vee fix/issue-123
 target="$(~/.local/bin/worktree create . fix/issue-123)" && git -C "$target" status -sb
 ```
 
+#### マージ済みの worktree を削除する
+
+GitHub CLI（`gh`）で認証してから、対象のリポジトリで候補を確認します。
+他の端末やエージェントが候補を使っていないことを確認してから、`--apply` を付けて実行してください。
+
+```bash
+worktree cleanup .
+worktree cleanup . --apply
+```
+
+`origin` が github.com を指し、`worktree create` の命名規則に合う隣接ディレクトリが対象です。
+同じリポジトリの同名ブランチで最新の PR がマージ済みで、PR の先端とローカルの HEAD が一致する場合だけ候補にします。
+このため、squash merge にも対応します。
+
+メイン、実行中のディレクトリを含む worktree、detached HEAD、ロック中や作成途中の worktree は除外します。
+変更や未追跡ファイルがある場合も除外します。`.gitignore` で無視したファイルも含みます。
+追跡ファイルに `assume-unchanged` または `skip-worktree` が設定されていると、Git が変更を見落とすことがあります。
+どちらかのフラグがある worktree は、ファイルの内容にかかわらず除外します。フラグは解除しません。
+`--apply` は候補を再検索し、順番に `git worktree remove` を実行します。途中で失敗しても削除済みのディレクトリは復元しません。
+ローカルとリモートのブランチは残ります。同じブランチで作業を再開するには `git worktree add <パス> <ブランチ名>` を使います。
+
 #### Issue やタスクを指定して作業先を準備する
 
 [prepare-worktree](../.agents/skills/prepare-worktree/SKILL.md) と `~/.local/bin/worktree` の配布後は、次のように依頼できます。

@@ -1,6 +1,6 @@
 .DEFAULT_GOAL := help
 
-.PHONY: help setup install install-apply verify verify-dotfiles uninstall uninstall-apply verify-uninstalled ci lint docs-lint test test-bootstrap-dry-run test-bootstrap-packages-dry-run test-git-hooks
+.PHONY: help setup install install-apply verify verify-dotfiles uninstall uninstall-apply verify-uninstalled ci lint docs-lint test test-bootstrap-dry-run test-bootstrap-packages-dry-run test-git-hooks test-worktree-github
 
 export MISE_BOOTSTRAP_ARGS ?=
 
@@ -25,6 +25,7 @@ help:
 	@printf '  %-24s %s\n' 'make test-bootstrap-dry-run' 'Dry-run bootstrap without packages or dotfiles'
 	@printf '  %-24s %s\n' 'make test-bootstrap-packages-dry-run' 'Dry-run Homebrew package bootstrap'
 	@printf '  %-24s %s\n' 'make test-git-hooks' 'Run existing Git hook tests'
+	@printf '  %-24s %s\n' 'make test-worktree-github' 'Test cleanup against a merged GitHub PR'
 
 setup:
 	./setup/init.sh
@@ -69,11 +70,14 @@ test-bootstrap-dry-run:
 test-bootstrap-packages-dry-run:
 	$(MISE_RUN) run dotfiles:test:bootstrap-packages-dry-run
 
+test-worktree-github:
+	$(MISE_RUN) run dotfiles:test:worktree-github
+
 test-git-hooks:
 	$(MISE_RUN) run dotfiles:test:git-hooks
 
 .PHONY: check-mise
-install install-apply verify verify-dotfiles uninstall uninstall-apply verify-uninstalled ci lint docs-lint test test-bootstrap-dry-run test-bootstrap-packages-dry-run test-git-hooks: check-mise
+install install-apply verify verify-dotfiles uninstall uninstall-apply verify-uninstalled ci lint docs-lint test test-bootstrap-dry-run test-bootstrap-packages-dry-run test-git-hooks test-worktree-github: check-mise
 
 check-mise:
 	@test -n "$(MISE)" || { printf '%s\n' 'error: mise was not found; run make setup first' >&2; exit 1; }
