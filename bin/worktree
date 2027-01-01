@@ -3,6 +3,7 @@ set -eu
 
 usage() {
     printf '%s\n' 'Usage: worktree create|path <repo|owner/repo|.> [[type/]task]' \
+        '       worktree cleanup <repo|owner/repo|.> [--apply]' \
         '       worktree list <repo|owner/repo|.>' >&2
     exit 2
 }
@@ -54,6 +55,81 @@ valid_task() {
     [[ $1 =~ ^[a-zA-Z0-9_][a-zA-Z0-9_-]*$ && $1 != [dD][eE][vV] ]]
 }
 
+valid_type() {
+    case $1 in
+        feat|fix|docs|refactor|test|ci|chore|build|perf|style|revert|task) return 0 ;;
+        *) return 1 ;;
+    esac
+}
+
+clean_checkout() {
+    local changes admin state
+    registered_worktree "$repo" "$target" &&
+        [[ $(git -C "$target" symbolic-ref -q HEAD) == "refs/heads/$branch" &&
+           $(git -C "$target" rev-parse HEAD) == "$head" ]] || return 1
+    admin="$(git -C "$target" rev-parse --absolute-git-dir)" || return 1
+    [[ -f $admin/index ]] || return 1
+    for state in index.lock MERGE_HEAD CHERRY_PICK_HEAD REVERT_HEAD rebase-apply rebase-merge sequencer BISECT_LOG; do
+        [[ ! -e $admin/$state ]] || return 1
+    done
+    # Git worktree remove can discard ignored files, including local secrets.
+    changes="$(git -C "$target" status --porcelain --ignored --untracked-files=all --ignore-submodules=none)" || return 1
+    [[ -z $changes ]]
+}
+
+cleanup_candidate() (
+    local suffix=${branch#*/} lock incomplete pr
+    valid_task "$suffix" || exit 0
+    [[ $branch != */* ]] || valid_type "${branch%%/*}" || exit 0
+    [[ $target == "$repo-$suffix" && $cwd/ != "$target/"* ]] || exit 0
+    lock="$common/worktree-$suffix.lock"
+    incomplete="$common/worktree-$suffix.incomplete"
+    [[ ! -e $incomplete && ! -L $incomplete && ! -e $lock ]] || exit 0
+    clean_checkout || exit 0
+
+    # The newest PR must match the local tip, even after a squash merge.
+    pr="$(gh pr list --repo "$remote" --head "$branch" --state all --limit 1 \
+        --json state,isCrossRepository,headRefName,headRefOid \
+        --jq '.[] | [.state,.isCrossRepository,.headRefName,.headRefOid] | @tsv')"
+    [[ $pr == $'MERGED\tfalse\t'"$branch"$'\t'"$head" ]] || exit 0
+    if [[ $mode == --apply ]]; then
+        mkdir -- "$lock" || exit 1
+        trap 'rmdir -- "$lock"' EXIT
+        [[ ! -e $incomplete && ! -L $incomplete ]] && clean_checkout ||
+            fail "Checkout changed: $target"
+        git -C "$repo" worktree remove -- "$target"
+        printf 'Removed %s (%s)\n' "$target" "$branch"
+    else
+        printf 'Would remove %s (%s)\n' "$target" "$branch"
+    fi
+)
+
+cleanup_merged() {
+    local mode=$1 remote cwd common field target= branch= head= locked=false
+    remote="$(git -C "$repo" remote get-url origin)"
+    [[ $remote =~ ^(https://github\.com/|git@github\.com:|ssh://git@github\.com/)([a-zA-Z0-9_-]+/[a-zA-Z0-9_.-]+)$ ]] ||
+        fail 'Expected a github.com origin'
+    remote="github.com/${BASH_REMATCH[2]%.git}"
+    cwd="$(pwd -P)"
+    common="$(git -C "$repo" rev-parse --path-format=absolute --git-common-dir)"
+    set -o pipefail
+    git -C "$repo" worktree list --porcelain -z |
+        while IFS= read -r -d '' field; do
+            case $field in
+                'worktree '*) target=${field#worktree } ;;
+                'HEAD '*) head=${field#HEAD } ;;
+                'branch refs/heads/'*) branch=${field#branch refs/heads/} ;;
+                locked*|prunable*) locked=true ;;
+                '')
+                    if [[ $locked == false && -n $branch && -n $head ]]; then
+                        cleanup_candidate </dev/null
+                    fi
+                    branch= head= locked=false
+                    ;;
+            esac
+        done
+}
+
 create_worktree() {
     local base conflict
     if [[ -n $branch ]]; then
@@ -85,19 +161,17 @@ fi
 case $1 in
     create|path) ;;
     list) [[ $# == 2 ]] || usage ;;
+    cleanup) [[ $# == 2 || $3 == --apply ]] || usage ;;
     *) usage ;;
 esac
 
 suffix=dev
 branch=
-if [[ $# == 3 ]]; then
+if [[ $# == 3 && $1 != cleanup ]]; then
     branch=$3
     suffix=${branch#*/}
     if [[ $branch == */* ]]; then
-        case ${branch%%/*} in
-            feat|fix|docs|refactor|test|ci|chore|build|perf|style|revert|task) ;;
-            *) fail "Invalid branch type: ${branch%%/*}" ;;
-        esac
+        valid_type "${branch%%/*}" || fail "Invalid branch type: ${branch%%/*}"
     fi
     valid_task "$suffix" || fail "Invalid task (dev is reserved): $suffix"
     git check-ref-format --branch "$branch" >/dev/null 2>&1 ||
@@ -109,6 +183,10 @@ if [[ -n ${GIT_DIR-}${GIT_WORK_TREE-}${GIT_COMMON_DIR-}${GIT_INDEX_FILE-} ]]; th
     fail "Unset Git directory and index overrides before running worktree"
 fi
 repo="$(resolve_repo "$2")"
+if [[ $1 == cleanup ]]; then
+    cleanup_merged "${3-}"
+    exit 0
+fi
 if [[ $1 == list ]]; then
     exec git -C "$repo" worktree list
 fi
