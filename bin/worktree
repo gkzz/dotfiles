@@ -64,9 +64,9 @@ valid_type() {
 
 clean_checkout() {
     local changes admin state
-    registered_worktree "$repo" "$target" &&
-        [[ $(git -C "$target" symbolic-ref -q HEAD) == "refs/heads/$branch" &&
-           $(git -C "$target" rev-parse HEAD) == "$head" ]] || return 1
+    registered_worktree "$repo" "$target" || return 1
+    [[ $(git -C "$target" symbolic-ref -q HEAD) == "refs/heads/$branch" &&
+       $(git -C "$target" rev-parse HEAD) == "$head" ]] || return 1
     admin="$(git -C "$target" rev-parse --absolute-git-dir)" || return 1
     [[ -f $admin/index ]] || return 1
     for state in index.lock MERGE_HEAD CHERRY_PICK_HEAD REVERT_HEAD rebase-apply rebase-merge sequencer BISECT_LOG; do
@@ -78,13 +78,13 @@ clean_checkout() {
 }
 
 cleanup_candidate() (
-    local suffix=${branch#*/} lock incomplete pr
+    local suffix=${branch#*/} cleanup_lock marker pr
     valid_task "$suffix" || exit 0
     [[ $branch != */* ]] || valid_type "${branch%%/*}" || exit 0
     [[ $target == "$repo-$suffix" && $cwd/ != "$target/"* ]] || exit 0
-    lock="$common/worktree-$suffix.lock"
-    incomplete="$common/worktree-$suffix.incomplete"
-    [[ ! -e $incomplete && ! -L $incomplete && ! -e $lock ]] || exit 0
+    cleanup_lock="$common/worktree-$suffix.lock"
+    marker="$common/worktree-$suffix.incomplete"
+    [[ ! -e $marker && ! -L $marker && ! -e $cleanup_lock ]] || exit 0
     clean_checkout || exit 0
 
     # The newest PR must match the local tip, even after a squash merge.
@@ -93,10 +93,10 @@ cleanup_candidate() (
         --jq '.[] | [.state,.isCrossRepository,.headRefName,.headRefOid] | @tsv')"
     [[ $pr == $'MERGED\tfalse\t'"$branch"$'\t'"$head" ]] || exit 0
     if [[ $mode == --apply ]]; then
-        mkdir -- "$lock" || exit 1
-        trap 'rmdir -- "$lock"' EXIT
-        [[ ! -e $incomplete && ! -L $incomplete ]] && clean_checkout ||
-            fail "Checkout changed: $target"
+        mkdir -- "$cleanup_lock" || exit 1
+        trap 'rmdir -- "$cleanup_lock"' EXIT
+        [[ ! -e $marker && ! -L $marker ]] || fail "Incomplete checkout: $target"
+        clean_checkout || fail "Checkout changed: $target"
         git -C "$repo" worktree remove -- "$target"
         printf 'Removed %s (%s)\n' "$target" "$branch"
     else
@@ -105,7 +105,7 @@ cleanup_candidate() (
 )
 
 cleanup_merged() {
-    local mode=$1 remote cwd common field target= branch= head= locked=false
+    local mode=$1 remote cwd common field target="" branch="" head="" locked=false
     remote="$(git -C "$repo" remote get-url origin)"
     [[ $remote =~ ^(https://github\.com/|git@github\.com:|ssh://git@github\.com/)([a-zA-Z0-9_-]+/[a-zA-Z0-9_.-]+)$ ]] ||
         fail 'Expected a github.com origin'
@@ -124,7 +124,7 @@ cleanup_merged() {
                     if [[ $locked == false && -n $branch && -n $head ]]; then
                         cleanup_candidate </dev/null
                     fi
-                    branch= head= locked=false
+                    branch="" head="" locked=false
                     ;;
             esac
         done
