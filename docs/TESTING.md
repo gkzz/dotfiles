@@ -19,6 +19,16 @@ make test-bootstrap-packages-dry-run # パッケージの dry-run
 
 `make test` の dry-run は packages と dotfiles を除いて実行します。パッケージの宣言と解決は別の dry-run で、一時 HOME への dotfile の適用・状態確認・解除は GitHub Actions で確認します。
 
+### GitHub CLI を使った worktree の結合テスト
+
+`make test-worktree-github` は通常の `make test` から独立しています。
+GitHub に接続できる使い捨ての sandbox で、読み取り専用の `GH_TOKEN` を設定して実行します。
+GitHub Actions の Test でも実行します。
+
+一時リポジトリに [PR #172](https://github.com/gkzz/dotfiles/pull/172) の先端を取得します。
+認証情報がないときに作業先が残ること、認証後に候補を表示できること、削除後にブランチが残ることを確認します。
+同じブランチ名で新しい PR を作成した場合は、テスト用の PR 番号とブランチ名、作業先の名前を見直してください。
+
 ## Automated Tests
 
 textlint のテストには依存パッケージが必要です。初回は `mise exec -- pnpm install --frozen-lockfile --ignore-scripts` を実行してください。

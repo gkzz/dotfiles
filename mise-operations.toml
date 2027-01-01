@@ -86,3 +86,7 @@ run = 'MISE_CONFIG_FILE="$DOTFILES/mise.toml" mise exec -- node --test tests/cod
 [tasks."dotfiles:test:shell"]
 description = "Test interactive shell initialization"
 run = 'MISE_CONFIG_FILE="$DOTFILES/mise.toml" mise exec -- node --test tests/shell.test.js'
+
+[tasks."dotfiles:test:worktree-github"]
+description = "Test worktree cleanup with the real GitHub CLI"
+run = 'bash tests/worktree-github.sh'
